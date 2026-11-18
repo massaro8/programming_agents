@@ -1,0 +1,21 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Trust principal supplied by a parameter (not statically determinable).
+Metadata:
+  TestExpectation:
+    RuleSet: workload
+    Rules: [iam_role_trust_restricted]
+Parameters:
+  TrustedPrincipal:
+    Type: String
+Resources:
+  AnyName:
+    Type: AWS::IAM::Role
+    Properties:
+      Path: !Sub '/example/${AWS::Region}/workload/'
+      PermissionsBoundary: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/example/example-workload-boundary'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {AWS: !Ref TrustedPrincipal}
+            Action: sts:AssumeRole

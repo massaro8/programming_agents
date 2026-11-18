@@ -19,7 +19,7 @@ description: Use for a READY REFACTOR item that changes internal structure while
 7. Sync indexes and transition to DONE only when invariants and acceptance hold.
 
 ## Context and commands
-Start with `python scripts/project.py context --next` (or the explicit work ID); if tooling is unavailable, follow `AGENTS.md` and `docs/agent/index.md` manually.
+Start with `python scripts/project.py context` (or the explicit work ID); if tooling is unavailable, follow `AGENTS.md` and `docs/agent/index.md` manually.
 Start with `uv run pytest <relevant-test>`; follow repository checks and architecture standards as applicable.
 
 ## Escalate or stop

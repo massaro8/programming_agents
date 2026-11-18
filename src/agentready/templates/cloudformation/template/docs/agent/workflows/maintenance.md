@@ -4,5 +4,5 @@ Select one READY MAINTENANCE item. Identify affected tooling/configuration → e
 
 For dependency additions/upgrades, justify each direct dependency; review relevant release notes,
 compatibility, and known security impact; choose constraints for supported compatibility; update
-`uv.lock`; run focused compatibility tests and required project gates. Remove unused direct
+the pinned tool versions and checksums (the tool helper used by `python scripts/project.py bootstrap` and the CI validation step); run focused compatibility tests and required project gates. Remove unused direct
 dependencies, avoid intentional transitive imports, and avoid unrelated broad upgrades.

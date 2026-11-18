@@ -1,0 +1,31 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: OIDC deployment role able to change IAM policies.
+Metadata:
+  TestExpectation:
+    RuleSet: bootstrap
+    Rules: [bootstrap_deployment_role_scope]
+Resources:
+  AnyName:
+    Type: AWS::IAM::Role
+    Properties:
+      Path: /example/ci/
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Federated: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/oidc.example.org'}
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals: {'oidc.example.org:aud': example-audience}
+              StringLike: {'oidc.example.org:sub': 'repository:environment:*'}
+      Policies:
+        - PolicyName: p
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: iam:PutRolePolicy
+                Resource: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/example/ci/*'
+              - Effect: Deny
+                Action: 'cloudformation:*'
+                Resource: !Sub 'arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/example-bootstrap/*'

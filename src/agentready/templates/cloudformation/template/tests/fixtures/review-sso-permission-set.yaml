@@ -1,0 +1,17 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Pipeline stack creating an SSO permission set.
+Metadata:
+  TestExpectation:
+    RuleSet: workload
+    Rules: [workload_no_identity_infrastructure]
+    Ids: [WRK-03]
+Resources:
+  PS:
+    Type: AWS::SSO::PermissionSet
+    Properties:
+      InstanceArn: {'Fn::Sub': 'arn:${AWS::Partition}:sso:::instance/ssoins-1234567890abcdef'}
+      Name: x
+      InlinePolicy:
+        Version: '2012-10-17'
+        Statement:
+        - {Effect: Allow, Action: '*', Resource: '*'}

@@ -99,7 +99,7 @@ def render() -> str:
         ("uv run python scripts/project.py verify", (ROOT / "scripts/project.py").is_file()),
         ("uv run python scripts/project.py status", (ROOT / "scripts/project.py").is_file()),
         (
-            "uv run python scripts/project.py context --next",
+            "uv run python scripts/project.py context",
             (ROOT / "scripts/project.py").is_file(),
         ),
         ("uv run python scripts/project.py sync", (ROOT / "scripts/project.py").is_file()),

@@ -1,0 +1,21 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Administrator role with an arbitrary logical ID (audit GAP-001 probe).
+Metadata:
+  TestExpectation:
+    RuleSet: security
+    Rules: [iam_inline_policies_least_privilege, iam_no_admin_managed_policies, iam_role_trust_restricted]
+Resources:
+  AnyName:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - {Effect: Allow, Principal: {AWS: '*'}, Action: sts:AssumeRole}
+      Policies:
+        - PolicyName: p
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - {Effect: Allow, Action: '*', Resource: '*'}
+      ManagedPolicyArns: ['arn:aws:iam::aws:policy/AdministratorAccess']

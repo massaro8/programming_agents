@@ -1,0 +1,18 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: RolePolicy with a wildcard IAM action.
+Metadata:
+  TestExpectation:
+    RuleSet: security
+    Rules: [iam_policy_documents_least_privilege]
+Resources:
+  Whatever:
+    Type: AWS::IAM::RolePolicy
+    Properties:
+      RoleName: example
+      PolicyName: p
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: 'iam:Put*'
+            Resource: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/example/*'

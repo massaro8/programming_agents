@@ -1,0 +1,28 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Execution role creating roles without the permissions-boundary condition.
+Metadata:
+  TestExpectation:
+    RuleSet: bootstrap
+    Rules: [bootstrap_execution_role_boundary]
+Resources:
+  AnyName:
+    Type: AWS::IAM::Role
+    Properties:
+      Path: /example/cloudformation/
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: cloudformation.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: p
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [iam:CreateRole, iam:PutRolePolicy]
+                Resource: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/example/workload/*'
+              - Effect: Deny
+                Action: iam:DeleteRolePermissionsBoundary
+                Resource: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/example/workload/*'

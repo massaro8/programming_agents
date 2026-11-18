@@ -1,6 +1,9 @@
 # OPTIONAL FRAGMENT ONLY. Merge custom entries into bitbucket-pipelines.yml after
-# explicit review/configuration; retain the existing default validation pipeline.
-# Replace sandbox with your declared deployment environment. Never run on every push.
+# explicit review/configuration. The root pipeline already validates and then deploys.
+# Replace sandbox with your declared deployment environment (and its mapped branch). Never run on every push.
+# Entries that create or execute change sets start with the credential-free validation step (the
+# *validate anchor defined in the root pipeline) and check the branch inline; read-only steps do neither.
+# Run python scripts/pipeline_check.py after merging.
 custom:
   inspect-sandbox:
     - step:
@@ -16,20 +19,24 @@ custom:
           default: artifact-storage
           allowed-values:
             - artifact-storage
+    - step: *validate
     - step:
         name: Create authorized plan (does not execute)
         image: public.ecr.aws/aws-cli/aws-cli:2.37.10
         oidc: true
         deployment: sandbox
         script:
+          - '[ "$BITBUCKET_BRANCH" = sandbox ] || { echo "Run plan-sandbox from sandbox." >&2; exit 1; }'
           - bash scripts/deploy.sh plan sandbox "$STACK_ID" --authorize-plan
   execute-reviewed-sandbox:
     - variables:
         - name: CHANGE_SET_ARN
+    - step: *validate
     - step:
         name: Execute separately reviewed exact change set
         image: public.ecr.aws/aws-cli/aws-cli:2.37.10
         oidc: true
         deployment: sandbox
         script:
+          - '[ "$BITBUCKET_BRANCH" = sandbox ] || { echo "Run execute-reviewed-sandbox from sandbox." >&2; exit 1; }'
           - bash scripts/deploy.sh execute sandbox "$CHANGE_SET_ARN" --authorize-execution "$CHANGE_SET_ARN"

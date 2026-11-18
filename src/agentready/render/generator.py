@@ -114,6 +114,7 @@ def generate_project(
         .read_text(encoding="utf-8"),
     }
     for module in (
+        "architecture_report",
         "local_paths",
         "skill_qa",
         "hooks",
@@ -122,6 +123,7 @@ def generate_project(
         "environment_contracts",
         "aws_inspection",
         "infrastructure_tools",
+        "identifier_scan",
     ):
         data[f"{module}_source"] = (
             resources.files("agentready")
@@ -129,6 +131,9 @@ def generate_project(
             .read_text(encoding="utf-8")
             .replace("from agentready.local_paths import", "from local_paths import")
         )
+    data["reference_check_source"] = (
+        resources.files("agentready.doctor").joinpath("references.py").read_text(encoding="utf-8")
+    )
     for module in ("work_registry", "skill_check", "skill_routes", "context", "status"):
         source = (
             resources.files("agentready.templates.python")
@@ -138,6 +143,9 @@ def generate_project(
         if (family == "cloudformation" or components) and module == "skill_routes":
             source = source.replace(
                 'FAMILY = "python"', f'FAMILY = "{"hybrid" if components else "cloudformation"}"'
+            ).replace(
+                'VERIFY_COMMAND = "uv run python scripts/project.py check"',
+                'VERIFY_COMMAND = "python scripts/project.py check"',
             )
         data[f"{module}_source"] = source
     with ExitStack() as stack:
@@ -172,6 +180,24 @@ def generate_project(
     return project
 
 
+_PIPELINE_INSTALL = "          - python -m pip install --no-cache-dir --disable-pip-version-check cfn-lint==1.57.2\n"  # noqa: E501
+_PIPELINE_CHECK = "          - python scripts/project.py check\n"
+
+
+def _hybrid_validate_step(text: str) -> str:
+    """Hybrid project.py check needs uv: install a pinned uv and sync before the check."""
+    if text.count(_PIPELINE_INSTALL) != 1 or text.count(_PIPELINE_CHECK) != 1:
+        raise GeneratorError("bitbucket-pipelines.yml validate step anchors not found")
+    text = text.replace(
+        _PIPELINE_INSTALL,
+        "          - python -m pip install --no-cache-dir --disable-pip-version-check "
+        "cfn-lint==1.57.2 uv==0.9.29\n",
+    )
+    return text.replace(
+        _PIPELINE_CHECK, "          - uv sync --locked --all-groups\n" + _PIPELINE_CHECK
+    )
+
+
 def _render_component(root: Path, data: dict[str, object]) -> None:
     """Render trusted component assets separately without overwriting base artifacts."""
     with (
@@ -203,6 +229,12 @@ def _render_component(root: Path, data: dict[str, object]) -> None:
                 )
             path.parent.mkdir(parents=True, exist_ok=True)
             text = source.read_text(encoding="utf-8")
+            if relative == "docs/agent/standards/official-documentation.md":
+                text = (
+                    "# Official documentation\n\n"
+                    "Follow [the canonical documentation policy]"
+                    "(../../agent/standards/official-documentation.md).\n"
+                )
             for old, new in (
                 ("docs/agent/", "docs/infrastructure/"),
                 ("tests/fixtures/", "infrastructure/tests/fixtures/"),
@@ -211,7 +243,9 @@ def _render_component(root: Path, data: dict[str, object]) -> None:
                 ("parameters/", "infrastructure/parameters/"),
                 ("policies/", "infrastructure/policies/"),
             ):
-                if not relative.startswith("tests/engine/") and relative not in (
+                if not relative.startswith(
+                    ("tests/engine/", "tests/bootstrap/")
+                ) and relative not in (
                     "stacks/catalog.conf",
                     "docs/infrastructure/ENGINEERING.md",
                     "scripts/cfn_lib.sh",
@@ -220,11 +254,15 @@ def _render_component(root: Path, data: dict[str, object]) -> None:
                     "scripts/bootstrap.sh",
                     "scripts/infrastructure_checks.py",
                     "scripts/fixture_check.py",
+                    "scripts/template_checks.py",
+                    "scripts/pipeline_check.py",
                     "scripts/environment_contracts.py",
                     "scripts/aws_inspection.py",
                     "scripts/infrastructure_tools.py",
                 ):
                     text = text.replace(old, new)
+            if relative == "bitbucket-pipelines.yml":
+                text = _hybrid_validate_step(text)
             if relative == "docs/ARCHITECTURE.md":
                 text = text.replace("(infrastructure/ENGINEERING.md)", "(ENGINEERING.md)")
             if relative == "README.md":
@@ -251,17 +289,6 @@ def _render_component(root: Path, data: dict[str, object]) -> None:
         ),
         encoding="utf-8",
     )
-    bitbucket = root / "bitbucket-pipelines.yml"
-    bitbucket.write_text(
-        bitbucket.read_text(encoding="utf-8").replace(
-            "          - python scripts/project.py verify",
-            "          - curl -LsSf https://astral.sh/uv/install.sh | sh\n"
-            '          - export PATH="$HOME/.local/bin:$PATH"\n'
-            "          - uv sync --all-groups\n"
-            "          - uv run python scripts/project.py verify",
-        ),
-        encoding="utf-8",
-    )
     manifest = root / ".agentready/manifest.toml"
     manifest.write_text(
         'family = "python"\ncomponents = ["cloudformation"]\n'
@@ -280,6 +307,9 @@ def _render_component(root: Path, data: dict[str, object]) -> None:
         "stack catalog",
         "shell syntax",
         "engine tests",
+        "template checks",
+        "pipeline",
+        "bootstrap tests",
     ]
     settings["required_stages"]["DOCS"] = settings["required_stages"]["default"]
     config.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")

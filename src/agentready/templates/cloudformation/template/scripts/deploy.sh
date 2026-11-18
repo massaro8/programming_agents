@@ -1,18 +1,75 @@
 #!/usr/bin/env bash
-# Optional CI workflow; never called by init/bootstrap/check/verify/default CI.
+# CI deployment entry point (runs after the validation step). Never called by local bootstrap/check/verify.
 set -euo pipefail
 repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 cd -- "$repo"
 source scripts/cfn_lib.sh
 [[ ! -d infrastructure ]] || cd infrastructure
 load_catalog
+# Pipeline aliases select only versioned enabled stacks; selection errors precede AWS calls.
+if (($# == 0)) || [[ ${1:-} == --manual ]]; then
+  batch_mode=auto
+  requested=()
+  if (($#)); then
+    (($# == 2)) && [[ -n $2 ]] || die 'Usage: deploy.sh --manual <id>[,<id>...]'
+    batch_mode=manual
+    [[ $2 =~ ^[a-z][a-z0-9-]*(,[a-z][a-z0-9-]*)*$ ]] || die 'Invalid manual stack list'
+    IFS=, read -r -a requested <<<"$2"
+  fi
+  environment=${BITBUCKET_DEPLOYMENT_ENVIRONMENT:-}
+  [[ $environment =~ ^[a-z][a-z0-9-]*$ ]] || die 'Deployment disabled by default: explicit deployment environment required'
+  declare -A selected=()
+  if [[ $batch_mode == manual ]]; then
+    for sid in "${requested[@]}"; do
+      [[ -z ${selected[$sid]+x} ]] || die "Duplicate manual stack: $sid"
+      found=0
+      for i in "${!cat_id[@]}"; do
+        if [[ ${cat_id[i]} == "$sid" ]]; then
+          [[ ${cat_trigger[i]} == manual ]] || die "Stack $sid is not manual"
+          [[ ,${cat_envs[i]}, == *",$environment,"* ]] || die "Stack $sid is disabled"
+          found=1
+        fi
+      done
+      ((found)) || die "Unknown manual stack: $sid"
+      selected[$sid]=1
+    done
+  fi
+  driver="$repo/scripts/deploy.sh"
+  bash "$driver" --auth-only
+  # Ordered selection (catalog order). A global read-only preflight runs before ANY change set so a
+  # configuration that is already known to be unresolvable never leaves earlier stacks changed.
+  run_ids=()
+  for i in "${!cat_id[@]}"; do
+    sid=${cat_id[i]}
+    if [[ $batch_mode == manual ]]; then
+      [[ -n ${selected[$sid]+x} ]] || continue
+    else
+      [[ ${cat_trigger[i]} == auto && ,${cat_envs[i]}, == *",$environment,"* ]] || continue
+    fi
+    run_ids+=("$sid")
+  done
+  ((${#run_ids[@]})) || exit 0
+  preflight_list=$(IFS=,; printf '%s' "${run_ids[*]}")
+  bash "$driver" preflight "$environment" "$preflight_list" || exit 1
+  for sid in "${run_ids[@]}"; do
+    arn=$(bash "$driver" plan "$environment" "$sid" --authorize-plan) || exit 1
+    [[ -n $arn ]] || continue  # Empty change set.
+    bash "$driver" execute-additions "$environment" "$arn" --authorize-execution "$arn" || exit 1
+  done
+  exit 0
+fi
+if [[ ${1:-} == --auth-only ]]; then
+  (($# == 1)) || die 'Usage: deploy.sh --auth-only'
+  set -- auth "${BITBUCKET_DEPLOYMENT_ENVIRONMENT:-}"
+fi
 mode=${1:-} environment=${2:-}
 if [[ $mode == catalog && $# == 1 ]]; then log 'Catalog valid'; exit 0; fi
 case $mode in
-  inspect) (($# == 2)) || die 'Usage: deploy.sh inspect <environment>' ;;
+  preflight) (($# == 3)) && [[ -n $3 && $3 =~ ^[a-z][a-z0-9-]*(,[a-z][a-z0-9-]*)*$ ]] || die 'Usage: deploy.sh preflight <environment> <stack-id>[,<stack-id>...]' ;;
+  auth|inspect) (($# == 2)) || die 'Usage: deploy.sh inspect <environment>' ;;
   plan) (($# == 4)) && [[ $4 == --authorize-plan ]] || die 'Usage: deploy.sh plan <environment> <stack-id> --authorize-plan (AWS write)' ;;
-  execute) (($# == 5)) && [[ $4 == --authorize-execution && $5 == "$3" ]] || die 'Usage: deploy.sh execute <environment> <change-set-arn> --authorize-execution <same-arn>' ;;
-  *) die 'Deployment disabled by default. Commands: catalog, inspect, plan, execute; see ENGINEERING.md' ;;
+  execute|execute-additions) (($# == 5)) && [[ $4 == --authorize-execution && $5 == "$3" ]] || die 'Usage: deploy.sh execute <environment> <change-set-arn> --authorize-execution <same-arn>' ;;
+  *) die 'Deployment disabled by default. Commands: catalog, inspect, preflight, plan, execute; see ENGINEERING.md' ;;
 esac
 [[ $environment =~ ^[a-z][a-z0-9-]*$ ]] || die 'Explicit environment required'
 safe_file deployment/environments.conf
@@ -68,11 +125,32 @@ identity=$(aws sts get-caller-identity --query '[Account,Arn]' --output text) ||
 read -r actual_account actual_arn <<<"$identity"
 role_name=${role##*/}
 [[ $actual_account == "$account" && $actual_arn == "arn:$partition:sts::$account:assumed-role/$role_name/"* ]] || die 'Unexpected assumed account/role identity'
+if [[ $mode == auth ]]; then log "OIDC identity verified; nothing deployed"; exit 0; fi
 if [[ $mode == inspect ]]; then
   for sid in "${cat_id[@]}"; do
     status=$(stack_status "$namespace-$environment-$sid") || exit 1
     log "$sid: $status"
   done
+  exit 0
+fi
+if [[ $mode == preflight ]]; then
+  # Read-only: validates the selected stacks (catalog order) without creating any change set.
+  declare -A want=()
+  IFS=, read -r -a ids <<<"$3"
+  for sid in "${ids[@]}"; do
+    [[ -z ${want[$sid]+x} ]] || die "Duplicate preflight stack: $sid"
+    want[$sid]=1
+  done
+  order=()
+  for i in "${!cat_id[@]}"; do
+    [[ -n ${want[${cat_id[i]}]+x} ]] || continue
+    [[ ,${cat_envs[i]}, == *",$environment,"* ]] || die "Stack ${cat_id[i]} is disabled for $environment"
+    order+=("$i")
+    unset "want[${cat_id[i]}]"
+  done
+  ((${#want[@]} == 0)) || die "Unknown preflight stack: ${!want[*]}"
+  preflight_stacks "${order[@]}" || exit 1
+  log 'Preflight passed; nothing changed (not multi-stack atomicity)'
   exit 0
 fi
 if [[ $mode == plan ]]; then
@@ -109,6 +187,7 @@ if [[ $mode == plan ]]; then
   log "Review change set: $arn"
   inspect_change_set "$arn"
   log 'Plan only. Review every Modify and security effect, then separately authorize this exact ARN.'
+  printf '%s\n' "$arn"
   exit 0
 fi
 arn=$3
@@ -123,7 +202,9 @@ state=$(aws cloudformation describe-change-set --change-set-name "$arn" --query 
 [[ $state == $'CREATE_COMPLETE\tAVAILABLE' ]] || die 'Change set unavailable'
 actual_execution_role=$(aws cloudformation describe-stacks --stack-name "$stack" --query 'Stacks[0].RoleARN' --output text) || die 'Cannot inspect stack ExecutionRole'
 [[ $actual_execution_role == "$execution_role" ]] || die 'Unexpected stack ExecutionRole; use the separately authorized role migration procedure'
-inspect_change_set "$arn"
+restriction=reviewed
+[[ $mode != execute-additions ]] || restriction=add-only
+inspect_change_set "$arn" "$restriction"
 aws cloudformation execute-change-set --change-set-name "$arn" --no-disable-rollback >/dev/null || die 'Change-set execution failed'
 deadline=$((SECONDS+3600))
 while :; do

@@ -9,6 +9,14 @@ AgentReady, and normal development requires no AgentReady account, backend or re
 It generates family-specific source/templates, checks, CI, AGENTS.md, a codebase map and local
 work/skill/continuity tools. The workflow is `init → work → route/skill → implement → verify → detach optional`.
 
+## Functional architecture reports
+
+Generate with `agentready render .`. Open `docs/generated/architecture/index.html`
+offline and use **Print or save as PDF**. Use `agentready render . --check` to detect
+report drift, or `--format pdf` for optional local browser export. New projects retain
+the standalone utility: `python scripts/project.py render` works after detachment.
+See [the evolution report](docs/AGENTREADY_EVOLUTION_REPORT.md) for evidence and limits.
+
 ## Quick start
 
 Python 3.12+ and uv are required. From this source checkout (PyPI publication is not assumed):
@@ -339,9 +347,9 @@ repository approach and local validation evidence.
 ## CloudFormation catalog standard
 
 New infrastructure repositories group templates in `stacks/<domain>/`; Hybrid uses
-`infrastructure/stacks/` with the same shared governance. A four-column `stacks/catalog.conf`
+`infrastructure/stacks/` with the same shared governance. A five-column `stacks/catalog.conf`
 records lexical stage order, unique stack id, template path (`.yaml`/`.yml`) and enabled
-environments (`-` disables). The retained private S3 example starts disabled. Existing
+environments (`-` disables) and `auto`/`manual` trigger. Legacy four-column rows default to auto. The retained private S3 example starts disabled. Existing
 repositories are not migrated or overwritten.
 
 `python scripts/project.py verify` checks the catalog, shell syntax, fake-AWS engine,
@@ -350,11 +358,16 @@ remain in Hybrid. Optional `.githooks/pre-push` is activated per clone with
 `chmod +x .githooks/pre-push` followed by `git config --local core.hooksPath .githooks`;
 no global configuration changes.
 
-Default pipelines validate offline. The optional Bash/AWS CLI workflow ships unconfigured:
-branch/environment/account/region and separate OIDC deployment/execution roles require
-explicit setup. Bootstrap IAM is operator owned and outside the catalog. Plan creation
-requires authorization; execution requires separately reviewing and authorizing an exact
-change-set ARN. No deletion/replacement, automatic downstream execution or secret logging.
+Bitbucket for CloudFormation and Hybrid runs a credential-free validation step (no OIDC,
+no deployment environment, pinned tools) before every deploying step; the deploy steps are
+Bash/AWS CLI only with OIDC, shallow clone and reusable step anchors, and install nothing
+(see [ADR 0006](docs/adr/0006-validated-pipeline-and-guarded-iam-bootstrap.md)). Local
+`verify`/`scripts/validate.sh` and optional pre-push remain available; Hybrid Python
+checks and GitHub CI remain available. Configure branch/environment/account/region
+and separate OIDC roles before enabling catalog entries; the initial sample is disabled.
+`deploy.sh` selects auto stacks, `--manual` selects named manual stacks, and `--auth-only`
+only verifies OIDC. Batches execute Add-only plans; Modify requires separate exact-ARN
+review. Removals/replacements remain blocked. Bootstrap IAM is operator owned.
 Parameters use EnvironmentName, uniquely matching earlier outputs, or native defaults/SSM
 keys; supported secure dynamic references stay native to CloudFormation. Sequences are not
 transactional. See generated `docs/infrastructure/ENGINEERING.md` and

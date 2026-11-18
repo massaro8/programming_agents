@@ -1,0 +1,27 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Workload role able to assume another role and read IAM (identity administration).
+Metadata:
+  TestExpectation:
+    RuleSet: workload
+    Rules: [workload_no_identity_administration]
+    Ids: [WRK-04]
+Resources:
+  AnyName:
+    Type: AWS::IAM::Role
+    Properties:
+      Path: !Sub '/example/${AWS::Region}/workload/'
+      PermissionsBoundary: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/example/example-workload-boundary'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: ec2.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: p
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [sts:AssumeRole, iam:GetRole]
+                Resource: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/example/other'

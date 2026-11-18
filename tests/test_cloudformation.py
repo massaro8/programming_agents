@@ -77,6 +77,8 @@ def test_documentation_verification_does_not_require_infrastructure_tools(
         "work registry",
         "skills",
         "codebase map",
+        "references",
+        "identifiers",
     }
 
 

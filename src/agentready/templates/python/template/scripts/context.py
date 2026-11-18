@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 sys.dont_write_bytecode = True
-from skill_routes import ROUTES  # noqa: E402
+from skill_routes import ROUTES, VERIFY_COMMAND  # noqa: E402
 from work_registry import RegistryError, Work, read_work  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -39,7 +39,7 @@ def resolve(root: Path, work_id: str | None = None) -> dict[str, object]:
         "standards": list(route["standards"]),
         "map": "docs/generated/CODEBASE_MAP.md",
         "likely_module": "UNKNOWN",
-        "verify": "uv run python scripts/project.py check",
+        "verify": VERIFY_COMMAND,
         "actionable": item.status in ("READY", "IN_PROGRESS"),
     }
 

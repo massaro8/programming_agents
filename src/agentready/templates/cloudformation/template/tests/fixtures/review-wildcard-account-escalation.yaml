@@ -1,0 +1,28 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Policy-rewriting actions on a wildcard account ARN.
+Metadata:
+  TestExpectation:
+    RuleSet: workload
+    Rules: [iam_inline_policies_least_privilege]
+    Ids: [IAM-01]
+Resources:
+  R:
+    Type: AWS::IAM::Role
+    Properties:
+      Path: {'Fn::Sub': '/example/${AWS::Region}/workload/'}
+      PermissionsBoundary: {'Fn::Sub': 'arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/example/boundary'}
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+        - Effect: Allow
+          Principal: {Service: lambda.amazonaws.com}
+          Action: sts:AssumeRole
+      Policies:
+      - PolicyName: p
+        PolicyDocument:
+          Version: '2012-10-17'
+          Statement:
+          - Effect: Allow
+            Action: ['iam:AttachRolePolicy', 'iam:PutRolePolicy', 'iam:CreatePolicyVersion', 'iam:SetDefaultPolicyVersion',
+              'iam:UpdateAssumeRolePolicy', 'sts:AssumeRole']
+            Resource: arn:*:iam::*:*

@@ -3,11 +3,13 @@
 Purpose: maintain an independent Python project using the **{{ profile }}** profile.
 
 Prepare with `python scripts/project.py bootstrap`; check with `python scripts/project.py check`; build and check with `python scripts/project.py verify`.
-Use `python scripts/project.py context --next` for the next READY item, `python scripts/project.py status` for read-only health, `python scripts/project.py sync` for generated indexes/map, and `python scripts/project.py package-check` for offline installed-wheel smoke.
+Use `python scripts/project.py context` for the next READY item, `python scripts/project.py status` for read-only health, `python scripts/project.py sync` for generated indexes/map, and `python scripts/project.py package-check` for offline installed-wheel smoke.
 
-Search before reading: find the relevant symbol, path, and neighboring tests first; open only those files and expand context when evidence requires it.
+Search for relevant symbols, paths and tests before reading; expand context only as needed.
 
 Follow [docs/agent/index.md](docs/agent/index.md) for work-type routing and [the context-efficiency standard](docs/agent/standards/context-efficiency.md) for context selection.
+
+For uncertain external behavior, follow [the official documentation policy](docs/agent/standards/official-documentation.md). Render with `python scripts/project.py render`; use `--check` for freshness.
 
 {% if profile == "minimal" -%}
 Architecture invariants: keep the `src/` layout direct and do not add layers until a concrete requirement needs them. Keep dependencies minimal and do not add a runtime dependency on AgentReady.
@@ -17,10 +19,10 @@ Architecture invariants: place capabilities under `modules/<capability>/`; keep 
 Architecture invariants: place capabilities under `modules/<capability>/`; keep entrypoints thin, adapters dependent inward, and composition in bootstrap. Keep dependencies minimal and do not add a runtime dependency on AgentReady.
 {% endif -%}
 
-Minimum coherent diff: make the smallest change that satisfies the acceptance criteria and avoid speculative directories, abstractions, or refactors.
+Make the minimum coherent diff; avoid speculative abstractions or unrelated refactors.
 
 For new implementation work, select one READY item; accepted IN_PROGRESS work may continue directly.
 Create BACKLOG work with `python scripts/project.py work new`; after user authorization, author READY
 in its specification, run `work sync`, then `work transition <id> IN_PROGRESS`. See the feature workflow.
-Use its Type to choose the workflow in `docs/agent/index.md`, read its normative specification and only relevant standards, preserve requirements, update the implementation record and documentation impact, then sync the registry and changelog. If blocked, record why, mark BLOCKED, and stop.
+Use its Type to choose the workflow in `docs/agent/index.md`. Read its specification and relevant standards; preserve requirements, update implementation/documentation records, then sync registry and changelog. If blocked, record why, mark BLOCKED, and stop.
 Human-owned work items live in `docs/work/`.

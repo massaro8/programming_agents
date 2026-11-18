@@ -1,0 +1,18 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Same-account root trust without an aws:PrincipalArn condition.
+Metadata:
+  TestExpectation:
+    RuleSet: workload
+    Rules: [iam_role_trust_restricted]
+Resources:
+  AnyName:
+    Type: AWS::IAM::Role
+    Properties:
+      Path: !Sub '/example/${AWS::Region}/workload/'
+      PermissionsBoundary: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/example/example-workload-boundary'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {AWS: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:root'}
+            Action: sts:AssumeRole

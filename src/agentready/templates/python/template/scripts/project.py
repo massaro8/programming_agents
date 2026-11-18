@@ -27,8 +27,9 @@ COMMANDS = (
     "resume",
     "work",
     "route",
+    "render",
 )
-FORWARDED = ("skill", "hooks", "checkpoint", "resume", "work", "route")
+FORWARDED = ("skill", "hooks", "checkpoint", "resume", "work", "route", "render")
 HELP = {
     "bootstrap": "Install dependencies and check the project",
     "check": "Run required repository checks",
@@ -45,6 +46,7 @@ HELP = {
     "resume": "Validate a saved checkpoint before continuing work",
     "work": "Create, list, check, sync, or transition work items",
     "route": "Resolve skill and model routing from task evidence",
+    "render": "Render or check the local functional architecture report",
 }
 
 
@@ -72,6 +74,8 @@ def check_commands(uv: str) -> list[tuple[str, list[str]]]:
         ),
         ("skills", [uv, "run", "--locked", "python", "scripts/skill_check.py"]),
         ("commands", [uv, "run", "--locked", "python", "scripts/command_check.py"]),
+        ("references", [uv, "run", "--locked", "python", "scripts/reference_check.py"]),
+        ("identifiers", [uv, "run", "--locked", "python", "scripts/identifier_scan.py"]),
         (
             "codebase map",
             [uv, "run", "--locked", "python", "scripts/generate_codebase_map.py", "--check"],
@@ -98,6 +102,11 @@ def execute(task: str, arguments: list[str] | None = None) -> int:
         from skill_routes import main as route_main
 
         return route_main(arguments)
+    if task == "render":
+        return run(
+            "architecture report",
+            [sys.executable, "scripts/architecture_report.py", "--root", str(ROOT), *arguments],
+        )
     if task == "skill":
         from skill_qa import main as skill_main
 

@@ -1,0 +1,19 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: OIDC trust with a wildcard subject.
+Metadata:
+  TestExpectation:
+    RuleSet: security
+    Rules: [iam_role_trust_restricted]
+Resources:
+  AnyName:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Federated: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/oidc.example.org'}
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals: {'oidc.example.org:aud': example-audience}
+              StringLike: {'oidc.example.org:sub': '*'}

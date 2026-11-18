@@ -1,0 +1,18 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: OIDC role pinned on literal audience and repository/environment subject.
+Metadata:
+  TestExpectation:
+    RuleSet: security
+Resources:
+  AnyName:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Federated: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/oidc.example.org'}
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals: {'oidc.example.org:aud': example-audience}
+              StringLike: {'oidc.example.org:sub': 'repository:environment:*'}

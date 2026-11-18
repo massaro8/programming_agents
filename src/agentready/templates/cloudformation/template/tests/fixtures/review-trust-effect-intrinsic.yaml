@@ -1,0 +1,25 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Trust Effect built with Fn::If around Principal '*'.
+Metadata:
+  TestExpectation:
+    RuleSet: workload
+    Rules: [iam_role_trust_restricted]
+    Ids: [IAM-05]
+Resources:
+  R:
+    Type: AWS::IAM::Role
+    Properties:
+      Path: {'Fn::Sub': '/example/${AWS::Region}/workload/'}
+      PermissionsBoundary: {'Fn::Sub': 'arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/example/boundary'}
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+        - Effect:
+            Fn::If: [C, Allow, Allow]
+          Principal: {AWS: '*'}
+          Action: sts:AssumeRole
+Conditions:
+  C:
+    Fn::Equals:
+    - {Ref: 'AWS::Region'}
+    - eu-west-1

@@ -62,6 +62,21 @@ Acceptance:
 - reports structural detach prerequisites without mutating the repository;
 - provides deterministic human and schema-1 JSON output with matching exit semantics.
 
+### `agentready render PATH`
+
+Produces an offline functional architecture report from existing repository documents,
+module cards and structural relationships, with explicit DECLARED/DERIVED/UNKNOWN
+provenance. `--check` detects deterministic HTML drift; `--output` selects a safe
+repository-local artifact. Handwritten output is preserved. `--format pdf` optionally
+prints the same HTML through an installed Edge/Chromium browser; manual browser
+printing remains available. Existing PDF destinations are preserved. New projects
+ship a standalone `python scripts/project.py render` utility that survives detach.
+
+External technical uncertainty routes to the on-demand official-documentation
+standard: suitable official MCP, official HTTP, official source, then labeled
+secondary evidence. Missing retrieval does not block ordinary offline development.
+CloudFormation-specific engineering and validation stay scoped to infrastructure.
+
 ### `agentready detach PATH`
 
 Removes AgentReady maintenance ownership without removing useful repository artifacts.

@@ -13,3 +13,8 @@ components, integrations, persistence, entrypoints, or cross-cutting infrastruct
 implementation detail. Create an ADR only for significant, relatively hard-to-reverse decisions;
 start from `docs/adr/0000-template.md`, allocate monotonically from `0001`, and keep the decision
 project-owned. The local registry validates the impact decision but never writes these documents.
+
+When a current or uncertain technical claim could change correctness, security, compatibility,
+deployment, cost, availability, or a user-facing recommendation, follow the [official
+documentation standard](official-documentation.md). Record source provenance and conclusion in
+the work item or document; label secondary sources and unverified assumptions.

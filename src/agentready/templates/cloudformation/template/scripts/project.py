@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[1]
-FORWARDED = ("work", "route", "skill", "hooks", "checkpoint", "resume", "context", "status")
+FORWARDED = ("work", "route", "skill", "hooks", "checkpoint", "resume", "context", "status", "render")
 
 def run(stage, command):
     result = subprocess.run(command, cwd=ROOT, check=False)
@@ -16,7 +16,13 @@ def run(stage, command):
     return result.returncode
 
 def governance_commands():
-    return [("work registry", [sys.executable, "scripts/work_registry.py", "check"]), ("skills", [sys.executable, "scripts/skill_check.py"]), ("codebase map", [sys.executable, "scripts/generate_codebase_map.py", "--check"])]
+    return [
+        ("work registry", [sys.executable, "scripts/work_registry.py", "check"]),
+        ("skills", [sys.executable, "scripts/skill_check.py"]),
+        ("codebase map", [sys.executable, "scripts/generate_codebase_map.py", "--check"]),
+        ("references", [sys.executable, "scripts/reference_check.py"]),
+        ("identifiers", [sys.executable, "scripts/identifier_scan.py"]),
+    ]
 
 def check_commands():
     from infrastructure_checks import commands
@@ -42,6 +48,11 @@ def execute(task, arguments=None):
             adapter.write_text(claude_view(canonical.read_text(encoding="utf-8"), canonical.parent.name), encoding="utf-8", newline="\n")
         return run("codebase map", [sys.executable, "scripts/generate_codebase_map.py"])
     if task in FORWARDED:
+        if task == "render":
+            return run(
+                "architecture report",
+                [sys.executable, "scripts/architecture_report.py", "--root", str(ROOT), *arguments],
+            )
         if task in ("checkpoint", "resume"):
             from continuity import main
             return main([task, *arguments], ROOT)

@@ -20,7 +20,7 @@ description: Use for a reported defect with observable incorrect behavior that n
 8. Sync indexes and mark DONE only when acceptance and checks pass.
 
 ## Context and commands
-Start with `python scripts/project.py context --next` (or the explicit work ID); if tooling is unavailable, follow `AGENTS.md` and `docs/agent/index.md` manually.
+Start with `python scripts/project.py context` (or the explicit work ID); if tooling is unavailable, follow `AGENTS.md` and `docs/agent/index.md` manually.
 Follow [the bugfix workflow](../../../docs/agent/workflows/bugfix.md). Start with `python scripts/project.py verify` and use documented verification as risk requires.
 
 ## Escalate or stop

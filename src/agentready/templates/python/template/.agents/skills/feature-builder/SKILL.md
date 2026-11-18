@@ -23,7 +23,7 @@ description: Use for implementing or continuing a non-trivial feature from a sco
 9. Sync generated work indexes and transition the item to DONE only after acceptance and required checks pass.
 
 ## Context and commands
-Start with `python scripts/project.py context --next` (or the explicit work ID); if tooling is unavailable, follow `AGENTS.md` and `docs/agent/index.md` manually.
+Start with `python scripts/project.py context` (or the explicit work ID); if tooling is unavailable, follow `AGENTS.md` and `docs/agent/index.md` manually.
 Use `uv run pytest <relevant-test>` for focused tests, then the repository's documented verification command. Consult `docs/agent/workflows/feature.md` for the work record and `docs/agent/standards/` for applicable standards.
 
 ## Escalate or stop

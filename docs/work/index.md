@@ -11,3 +11,5 @@
 | W005 | FEATURE | Extension architecture decision | DONE | [W005-extension-architecture-decision.md](W005-extension-architecture-decision.md) |
 | W006 | FEATURE | Feature evolution regression audit | DONE | [W006-feature-evolution-regression-audit.md](W006-feature-evolution-regression-audit.md) |
 | W007 | FEATURE | CloudFormation catalog standardization | DONE | [W007-cloudformation-catalog-standardization.md](W007-cloudformation-catalog-standardization.md) |
+| W008 | FEATURE | Deploy only Bitbucket pipeline | DONE | [W008-deploy-only-bitbucket-pipeline.md](W008-deploy-only-bitbucket-pipeline.md) |
+| W009 | FEATURE | Engineering standards and architecture reports | DONE | [W009-engineering-standards-and-architecture-reports.md](W009-engineering-standards-and-architecture-reports.md) |

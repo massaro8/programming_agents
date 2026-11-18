@@ -1,0 +1,16 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Workload boundary allowing IAM actions.
+Metadata:
+  TestExpectation:
+    RuleSet: bootstrap
+    Rules: [bootstrap_boundary_allow_only]
+Resources:
+  Boundary:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: iam:GetRole
+            Resource: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/example/*'

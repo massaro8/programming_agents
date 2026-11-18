@@ -1,6 +1,9 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Description: Synthetic private artifact storage for offline engineering experiments only.
 Metadata:
+  TestExpectation:
+    RuleSet: security
+    Rules: [scoped_ingress]
   AWSToolsMetrics:
     AWSAgentToolkit: aws-cloudformation@3
 Parameters:

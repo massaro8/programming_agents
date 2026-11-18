@@ -8,6 +8,7 @@ import os
 import platform
 import shutil
 import subprocess
+import sys
 import tarfile
 import urllib.request
 from pathlib import Path
@@ -57,6 +58,38 @@ def tool_search_path(root: Path) -> str:
 
 def find_tool(root: Path, name: str) -> str | None:
     return shutil.which(name, path=tool_search_path(root))
+
+
+def find_yaml_python(root: Path) -> str | None:
+    """Return an interpreter that can import PyYAML (a cfn-lint dependency), if any.
+
+    Candidates in order: the interpreter next to the cfn-lint executable, the local tool
+    environments created by bootstrap, then the running interpreter. The first one that exists
+    and imports ``yaml`` wins. No package is installed here.
+    """
+    scripts, executable = ("Scripts", "python.exe") if os.name == "nt" else ("bin", "python")
+    candidates: list[str] = []
+    linter = find_tool(root, "cfn-lint")
+    if linter:
+        candidates.append(str(Path(linter).parent / executable))
+    for environment in (".tools/.venv", ".venv"):
+        candidates.append(str(local_path(root, f"{environment}/{scripts}/{executable}")))
+    candidates.append(sys.executable)
+    for candidate in candidates:
+        if not Path(candidate).is_file():
+            continue
+        try:
+            result = subprocess.run(
+                [candidate, "-c", "import yaml"],
+                capture_output=True,
+                timeout=60,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if result.returncode == 0:
+            return candidate
+    return None
 
 
 def _install_guard(root: Path) -> None:

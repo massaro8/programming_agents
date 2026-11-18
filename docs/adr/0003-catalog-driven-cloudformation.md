@@ -1,6 +1,7 @@
 # 0003 — Catalog-driven CloudFormation and an optional AWS CLI workflow
 
-Status: Accepted
+Status: Accepted; pipeline defaults and catalog trigger selection superseded by
+[deploy-only Bitbucket decision](0004-deploy-only-bitbucket.md).
 Date: 2026-10-15
 
 ## Context

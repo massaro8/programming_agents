@@ -1,0 +1,17 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Pipeline-created role without permissions boundary.
+Metadata:
+  TestExpectation:
+    RuleSet: workload
+    Rules: [workload_role_boundary]
+Resources:
+  AnyName:
+    Type: AWS::IAM::Role
+    Properties:
+      Path: /example/workload/
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: ec2.amazonaws.com}
+            Action: sts:AssumeRole

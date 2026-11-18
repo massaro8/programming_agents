@@ -1,0 +1,28 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Bucket policy granting another account through Fn::Join.
+Metadata:
+  TestExpectation:
+    RuleSet: workload
+    Rules: [resource_policy_principals]
+    Ids: [RES-01]
+Resources:
+  BP:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: example-dev-data
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+        - Effect: Allow
+          Principal:
+            AWS:
+              Fn::Join:
+              - ''
+              - - 'arn:'
+                - {Ref: 'AWS::Partition'}
+                - ':iam::'
+                - '111122'
+                - '223333'
+                - :root
+          Action: ['s3:GetObject', 's3:PutObject']
+          Resource: {'Fn::Sub': 'arn:${AWS::Partition}:s3:::example-dev-data/*'}

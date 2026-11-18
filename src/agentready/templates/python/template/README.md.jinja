@@ -23,7 +23,7 @@ Alternatively, `agentready init {{ distribution_name }} --profile {{ profile }} 
 
 From the project directory, run `python scripts/project.py check` for registry, architecture, codebase-map freshness, format, lint, type, and test checks. Run `python scripts/project.py verify` for those checks plus a package build.
 
-`python scripts/project.py status` gives a read-only health summary; `python scripts/project.py context --next` points to the next READY specification, skill, workflow, and relevant standards. Use `python scripts/project.py module new <name> --responsibility "..."` when a genuinely new capability needs a module, then `python scripts/project.py sync` to regenerate indexes and the map. `python scripts/project.py package-check` builds and smoke-tests an installed wheel offline in a temporary environment. `check` and `verify` use the existing lock without relocking; `bootstrap` is the dependency-sync step.
+`python scripts/project.py status` gives a read-only health summary; `python scripts/project.py context` points to the next READY specification, skill, workflow, and relevant standards. Use `python scripts/project.py module new <name> --responsibility "..."` when a genuinely new capability needs a module, then `python scripts/project.py sync` to regenerate indexes and the map. `python scripts/project.py package-check` builds and smoke-tests an installed wheel offline in a temporary environment. `check` and `verify` use the existing lock without relocking; `bootstrap` is the dependency-sync step.
 
 ## Developer navigation
 

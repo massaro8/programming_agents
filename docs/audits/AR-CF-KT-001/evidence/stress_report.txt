@@ -1,0 +1,29 @@
+== generate
+init exit=0
+== baseline check
+baseline check exit=0
+baseline doctor exit=0
+== adversarial
+PASS iam-arbitrary-logical-id (check exit 1, matched 'iam_inline_policies_least_privilege|IAM-01')
+PASS workload-untrusted-principal (check exit 1, matched 'iam_role_trust_restricted|IAM-05')
+PASS pipeline-manual-first-step (check exit 1, matched 'CI-01')
+PASS pipeline-deploy-without-validation (check exit 1, matched 'CI-06')
+PASS doc-missing-path (check exit 1, matched 'parameters/')
+PASS doctor rejects broken reference
+PASS bootstrap-escalation (check exit 1, matched 'bootstrap_deployment_role_scope|BST-02')
+PASS bootstrap.sh check rejects escalation
+PASS catalog-bootstrap-row (re-run after harness fix: "ERROR: Bootstrap templates are deployed only by scripts/bootstrap.sh", catalog exit=1)
+PASS identifier-in-docs (check exit 1, matched 'aws-account-id')
+PASS identifier value not printed
+PASS stack-export (check exit 1, matched 'TPL-01')
+PASS pipeline-runs-bootstrap (check exit 1, matched 'CI-07')
+PASS engine-missing-parameter (exit 1, no create-change-set)
+PASS engine-forbidden-change-set (exit 1, planned but never executed)
+PASS engine-replacement-refused (exit 1)
+== detach
+detach exit=0
+PASS .agentready removed
+PASS agentready not importable in detached run
+detached check exit=0
+PASS no agentready imports
+== done

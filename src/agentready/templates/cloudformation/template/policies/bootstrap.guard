@@ -1,0 +1,101 @@
+# Rules for IAM bootstrap templates (stacks/bootstrap/**), applied together with
+# security.guard. The bootstrap is an allow-list: only two identity classes and a
+# boundary may exist, each with an explicit set of permitted actions. Identity
+# classes are recognised by their trust policy, never by logical ID: a role
+# trusted through OIDC federation is a CI deployment role; a role trusted by the
+# CloudFormation service is an execution role. Anything else fails.
+
+# BST-00: only roles and the boundary managed policy; no separate policy
+# resources, users, groups, keys or providers (they would bypass the role rules).
+rule bootstrap_resource_types {
+  Resources.*[
+    Type != 'AWS::IAM::Role'
+    Type != 'AWS::IAM::ManagedPolicy'
+  ] empty <<BST-00 the bootstrap contains only AWS::IAM::Role and the boundary AWS::IAM::ManagedPolicy>>
+}
+
+let bootstrap_roles = Resources.*[ Type == 'AWS::IAM::Role' ]
+rule bootstrap_identity_classes when %bootstrap_roles !empty {
+  %bootstrap_roles.Properties.AssumeRolePolicyDocument.Statement[ Effect == 'Allow' ] {
+    Principal.Federated exists or Principal.Service == 'cloudformation.amazonaws.com' <<BST-01 bootstrap roles are OIDC deployment roles or CloudFormation execution roles>>
+  }
+  %bootstrap_roles {
+    Properties.Path exists <<BST-01 bootstrap roles need a dedicated IAM path>>
+    Properties.ManagedPolicyArns !exists <<BST-01 bootstrap roles use reviewed inline policies only>>
+  }
+}
+
+# BST-02..04: the CI deployment role orchestrates change sets with the execution
+# role and nothing else.
+let deployment_roles = Resources.*[
+  Type == 'AWS::IAM::Role'
+  some Properties.AssumeRolePolicyDocument.Statement[*].Principal.Federated exists
+]
+let deployment_allows = %deployment_roles.Properties.Policies[*].PolicyDocument.Statement[ Effect == 'Allow' ]
+rule bootstrap_deployment_role_scope when %deployment_roles !empty {
+  %deployment_allows {
+    Action[*] == /(?i)^(cloudformation:(ValidateTemplate|CreateChangeSet|DescribeStacks|DescribeStackEvents|DescribeChangeSet|ExecuteChangeSet|DeleteChangeSet|GetTemplate|GetTemplateSummary|ListChangeSets)|iam:PassRole)$/ <<BST-02 deployment role actions are limited to change-set orchestration and passing the execution role>>
+    when some Action[*] == /(?i)^iam:PassRole$/ {
+      Resource[*] is_struct <<BST-02 PassRole must name the exact execution role>>
+      Resource[*].'Fn::GetAtt' exists <<BST-02 PassRole must reference the execution role with Fn::GetAtt (no patterns)>>
+      Condition.StringEquals[ keys == 'iam:PassedToService' ] == 'cloudformation.amazonaws.com' <<BST-02 the execution role is passed to CloudFormation only>>
+    }
+    when some Action[*] == /(?i)^cloudformation:CreateChangeSet$/ {
+      Condition.StringEquals[ keys == 'cloudformation:RoleArn' ] !empty <<BST-03 change sets must be created with the execution role (cloudformation:RoleArn)>>
+    }
+    when some Action[*] != /(?i)^cloudformation:ValidateTemplate$/ {
+      Resource[ this == '*' ] empty <<BST-03 change-set actions are limited to project stacks>>
+      Resource[ this is_struct ].'Fn::Sub' != /:stack\/\*/ <<BST-03 change-set actions are limited to project stacks>>
+    }
+  }
+  %deployment_roles {
+    let bootstrap_denies = Properties.Policies[*].PolicyDocument.Statement[ Effect == 'Deny' some Resource[*].'Fn::Sub' == /:stack\/.*-bootstrap\/\*$/ ]
+    %bootstrap_denies !empty <<BST-04 deployment role must explicitly deny changes to the bootstrap stack>>
+    %bootstrap_denies {
+      NotAction[*] == /(?i)^cloudformation:(Describe|Get|List)\*$/ or Action[*] == /(?i)^cloudformation:\*$/ <<BST-04 the bootstrap-stack Deny must cover every non-read CloudFormation action>>
+    }
+  }
+}
+
+# BST-05..06: the execution role manages only bounded workload roles; other
+# services' actions are explicit (no wildcards) and never identity administration.
+let execution_roles = Resources.*[
+  Type == 'AWS::IAM::Role'
+  some Properties.AssumeRolePolicyDocument.Statement[*].Principal.Service == 'cloudformation.amazonaws.com'
+]
+let execution_allows = %execution_roles.Properties.Policies[*].PolicyDocument.Statement[ Effect == 'Allow' ]
+rule bootstrap_execution_role_boundary when %execution_roles !empty {
+  %execution_allows {
+    Action[*] != /\*/ <<BST-05 execution role actions are listed explicitly>>
+    Action[*] != /(?i)^(sts|organizations|account|sso|identitystore):/ <<BST-05 execution role does not assume roles or administer the account>>
+    Action[*] != /(?i)^iam:/ or Action[*] == /(?i)^iam:(CreateRole|PutRolePolicy|PutRolePermissionsBoundary|GetRole|GetRolePolicy|ListRolePolicies|ListAttachedRolePolicies|DeleteRolePolicy|DeleteRole|TagRole|UntagRole|UpdateRole|UpdateRoleDescription|PassRole)$/ <<BST-05 execution role IAM actions are limited to bounded workload roles (no trust-policy rewrites)>>
+    when some Action[*] == /(?i)^iam:/ {
+      Resource[*] is_struct <<BST-05 IAM actions are limited to the workload role path>>
+      Resource[*].'Fn::Sub' == /:role\/\$\{Namespace\}\/\$\{EnvironmentName\}\/workload\/\*$/ <<BST-05 IAM actions are limited to the workload role path>>
+    }
+    when some Action[*] == /(?i)^iam:(CreateRole|PutRolePolicy|PutRolePermissionsBoundary)$/ {
+      Condition.StringEquals[ keys == 'iam:PermissionsBoundary' ].Ref exists <<BST-05 roles created by the pipeline must carry the workload boundary (StringEquals iam:PermissionsBoundary = Ref boundary)>>
+    }
+    when some Action[*] == /(?i)^iam:PassRole$/ {
+      Condition.StringEquals[ keys == 'iam:PassedToService' ] !empty <<BST-05 workload roles are passed to declared services only>>
+    }
+  }
+  %execution_roles {
+    let boundary_denies = Properties.Policies[*].PolicyDocument.Statement[ Effect == 'Deny' some Action[*] == /(?i)^iam:DeleteRolePermissionsBoundary$/ ]
+    %boundary_denies !empty <<BST-06 execution role must deny removing the workload boundary>>
+    %boundary_denies {
+      Resource[*].'Fn::Sub' == /:role\/\$\{Namespace\}\/\$\{EnvironmentName\}\/workload\/\*$/ <<BST-06 the boundary Deny must cover the workload role path>>
+    }
+  }
+}
+
+# BST-07: managed policies in the bootstrap are permissions boundaries:
+# allow-only, explicit actions, no identity, federation or account actions.
+let bootstrap_boundaries = Resources.*[ Type == 'AWS::IAM::ManagedPolicy' ]
+rule bootstrap_boundary_allow_only when %bootstrap_boundaries !empty {
+  %bootstrap_boundaries.Properties.PolicyDocument.Statement[*] {
+    Effect == 'Allow' <<BST-07 boundary statements are Allow-only>>
+    Action[*] != /(?i)^(iam|sts|organizations|account|sso|identitystore):/ <<BST-07 boundary must not allow identity or account administration>>
+    Action[*] != /\*/ <<BST-07 boundary actions are listed explicitly>>
+  }
+}

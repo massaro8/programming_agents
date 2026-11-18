@@ -1,0 +1,18 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Administrator managed policy referenced through Fn::Sub.
+Metadata:
+  TestExpectation:
+    RuleSet: security
+    Rules: [iam_no_admin_managed_policies]
+Resources:
+  AnyName:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: ec2.amazonaws.com}
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub 'arn:${AWS::Partition}:iam::aws:policy/IAMFullAccess'

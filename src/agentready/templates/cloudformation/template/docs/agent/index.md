@@ -53,12 +53,13 @@ requirements live in project-owned `docs/work/`; never change them to fit an imp
 | New or moved module | `module-placement` | [Module placement](workflows/module-placement.md) |
 
 Select one READY item, or continue an accepted IN_PROGRESS item, from [the work registry](../work/index.md), inspect its Type, then use the
-matching skill or fallback above. Load only relevant standards: [CloudFormation](standards/python.md),
-[architecture](standards/architecture.md), [testing](standards/testing.md),
-[dependencies](standards/dependencies.md), [documentation](standards/documentation.md), or
+matching skill or fallback above. Load only relevant standards: [CloudFormation and deployment](standards/cloudformation.md),
+[IAM](standards/iam.md), [CI/CD](standards/ci-cd.md), [architecture](standards/architecture.md), [testing](standards/testing.md),
+[dependencies](standards/dependencies.md), [documentation](standards/documentation.md),
+[official documentation](standards/official-documentation.md), or
 [security](standards/security.md). If blocked, record the blocker, transition to BLOCKED, and stop.
 
-Use `python scripts/project.py context --next` for the deterministic next-READY route, or
+Use `python scripts/project.py context` (no argument) for the deterministic next-READY route, or
 `python scripts/project.py context W003` for an explicit item. The command returns paths and
 metadata, not full document contents or an implementation plan. `python scripts/project.py status`
 is a read-only overview. If scripts are unavailable, use this index and the work item directly.

@@ -1,12 +1,107 @@
-image: python:3.12
-pipelines:
-  default:
-    - step:
-        name: Validate infrastructure
+# Validate-then-deploy Bitbucket pipeline (see the project's ADR on CI validation). Every deploying pipeline starts with a
+# credential-free validation step (no OIDC, no deployment environment); only that step installs tools.
+# Deploy/OIDC steps use the AWS CLI image and install nothing. Lint this file: python scripts/pipeline_check.py.
+# Configure branch/environment mappings, OIDC roles and catalog enablement before deployment.
+# Auto and selected manual stacks follow catalog order. Modify changes require exact-ARN review.
+image: public.ecr.aws/aws-cli/aws-cli:2.37.10
+
+clone:
+  depth: 1
+
+definitions:
+  steps:
+    # No oidc and no deployment: no deployment variables reach it. The digest-pinned image, pinned cfn-lint and
+    # SHA-256-verified Guard make it reproducible; project.py check writes nothing tracked (verified below).
+    - step: &validate
+        name: Validate (governance, cfn-lint, Guard, fixtures, contract, engine tests)
+        image: python:3.12.12-bookworm@sha256:c0abd0758831ad99b7a29e0c1a875da9c4abb9a2e3f21e2eeb585dbcadfb6cd0
+        max-time: 20
         script:
-          - python -m pip install cfn-lint==1.57.2
-          - curl --fail --location --output guard.tar.gz https://github.com/aws-cloudformation/cloudformation-guard/releases/download/3.2.1/cfn-guard-v3-x86_64-ubuntu-latest.tar.gz
-          - echo '09c2b8cfd81d513374a8da89d4805dc55006a3da52bbf598e272022d4d198e94  guard.tar.gz' | sha256sum --check
-          - tar -xzf guard.tar.gz
-          - export PATH="$PWD/cfn-guard-v3-x86_64-ubuntu-latest:$PATH"
-          - python scripts/project.py verify
+          # Bitbucket injects BITBUCKET_STEP_OIDC_TOKEN into every step (even without oidc: true);
+          # validation never authenticates, so it is unset here.
+          - unset BITBUCKET_STEP_OIDC_TOKEN AWS_WEB_IDENTITY_TOKEN_FILE AWS_ROLE_ARN AWS_PROFILE
+          - '[ -z "${AWS_ACCESS_KEY_ID:-}${AWS_SECRET_ACCESS_KEY:-}${AWS_SESSION_TOKEN:-}" ] || { echo "Validation must run without AWS credentials (static AWS keys are set)" >&2; exit 1; }'
+          - python -m pip install --no-cache-dir --disable-pip-version-check cfn-lint==1.57.2
+          - curl -fsSL --retry 3 -o /tmp/cfn-guard.tar.gz https://github.com/aws-cloudformation/cloudformation-guard/releases/download/3.2.1/cfn-guard-v3-x86_64-linux-latest.tar.gz
+          - echo '8c66efb19c63e6c2bf26b9a41bbcf2f85baa8a937b01d350940194faaf64cf1d  /tmp/cfn-guard.tar.gz' | sha256sum --check --strict
+          - tar -xzf /tmp/cfn-guard.tar.gz -C /tmp && install -D -m 0755 /tmp/cfn-guard-v3-x86_64-linux-latest/cfn-guard .tools/bin/cfn-guard
+          - export PATH="$PWD/.tools/bin:$PATH"
+          - python scripts/project.py check
+          - '[ -z "$(git status --porcelain --untracked-files=no)" ] || { git status --short; echo "Validation changed tracked files" >&2; exit 1; }'
+    - step: &deploy
+        name: Deploy automatic stacks (OIDC + change sets)
+        oidc: true
+        max-time: 90
+        script:
+          - bash scripts/deploy.sh
+    - step: &deploy-manual
+        name: Deploy selected manual stacks
+        oidc: true
+        max-time: 60
+        script:
+          - '[ "$BITBUCKET_BRANCH" = dev ] || { echo "Run deploy-dev-manual from dev." >&2; exit 1; }'
+          - bash scripts/deploy.sh --manual "$MANUAL_STACKS"
+    - step: &test-oidc
+        name: Test OIDC login (read only)
+        oidc: true
+        max-time: 10
+        script:
+          - bash scripts/deploy.sh --auth-only
+    - step: &execute-reviewed
+        name: Execute separately reviewed change set
+        oidc: true
+        max-time: 90
+        script:
+          # The engine remains authoritative: it also requires the branch mapped to this environment in environments.conf.
+          # The branch == environment-name guard below is a sample: adjust it when your branch names differ from environment names.
+          - '[ "$BITBUCKET_BRANCH" = "$BITBUCKET_DEPLOYMENT_ENVIRONMENT" ] || { echo "Run this pipeline from the branch named like its deployment environment." >&2; exit 1; }'
+          - bash scripts/deploy.sh execute "$BITBUCKET_DEPLOYMENT_ENVIRONMENT" "$CHANGE_SET_ARN" --authorize-execution "$CHANGE_SET_ARN"
+
+pipelines:
+  branches:
+    dev:
+      - step: *validate
+      - step:
+          <<: *deploy
+          deployment: dev
+    cert:
+      # The automatic validation step is first, so the manual deployment is never the first step.
+      - step: *validate
+      - step:
+          <<: *deploy
+          deployment: cert
+          trigger: manual
+  custom:
+    # Edit the choices to your registered manual stacks; the sample starts disabled/auto.
+    deploy-dev-manual:
+      - variables:
+          - name: MANUAL_STACKS
+            default: artifact-storage
+            allowed-values:
+              - artifact-storage
+      - step: *validate
+      - step:
+          <<: *deploy-manual
+          deployment: dev
+    test-dev-oidc:
+      - step:
+          <<: *test-oidc
+          deployment: dev
+    test-cert-oidc:
+      - step:
+          <<: *test-oidc
+          deployment: cert
+    execute-reviewed-dev:
+      - variables:
+          - name: CHANGE_SET_ARN
+      - step: *validate
+      - step:
+          <<: *execute-reviewed
+          deployment: dev
+    execute-reviewed-cert:
+      - variables:
+          - name: CHANGE_SET_ARN
+      - step: *validate
+      - step:
+          <<: *execute-reviewed
+          deployment: cert

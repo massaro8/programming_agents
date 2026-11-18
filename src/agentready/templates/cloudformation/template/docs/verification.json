@@ -7,17 +7,24 @@
       "work registry",
       "skills",
       "codebase map",
+      "references",
+      "identifiers",
       "cfn-lint",
       "Guard",
       "negative fixtures",
       "stack catalog",
       "shell syntax",
-      "engine tests"
+      "engine tests",
+      "template checks",
+      "pipeline",
+      "bootstrap tests"
     ],
     "DOCS": [
       "work registry",
       "skills",
-      "codebase map"
+      "codebase map",
+      "references",
+      "identifiers"
     ]
   }
 }

@@ -1,0 +1,17 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: KMS key policy granting Principal '*'.
+Metadata:
+  TestExpectation:
+    RuleSet: workload
+    Rules: [resource_policy_principals]
+    Ids: [RES-01]
+Resources:
+  K:
+    Type: AWS::KMS::Key
+    Properties:
+      KeyPolicy:
+        Statement:
+        - Effect: Allow
+          Principal: {AWS: '*'}
+          Action: kms:*
+          Resource: '*'

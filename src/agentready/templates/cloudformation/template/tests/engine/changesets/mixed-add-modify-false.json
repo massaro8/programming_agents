@@ -1,0 +1,55 @@
+{
+  "ChangeSetName": "review-20260101000000-1",
+  "ChangeSetId": "arn:aws:cloudformation:eu-west-1:123456789012:changeSet/review-20260101000000-1/11111111-2222-3333-4444-555555555555",
+  "StackId": "arn:aws:cloudformation:eu-west-1:123456789012:stack/project-sandbox-artifact-storage/66666666-7777-8888-9999-000000000000",
+  "StackName": "project-sandbox-artifact-storage",
+  "Description": null,
+  "Parameters": [
+    {
+      "ParameterKey": "EnvironmentName",
+      "ParameterValue": "sandbox"
+    }
+  ],
+  "CreationTime": "2026-01-01T00:00:00.000000+00:00",
+  "ExecutionStatus": "AVAILABLE",
+  "Status": "CREATE_COMPLETE",
+  "Capabilities": [],
+  "Tags": [],
+  "Changes": [
+    {
+      "Type": "Resource",
+      "ResourceChange": {
+        "Action": "Add",
+        "LogicalResourceId": "Queue",
+        "ResourceType": "AWS::SQS::Queue",
+        "Scope": [],
+        "Details": []
+      }
+    },
+    {
+      "Type": "Resource",
+      "ResourceChange": {
+        "Action": "Modify",
+        "LogicalResourceId": "Artifacts",
+        "PhysicalResourceId": "artifacts-bucket-0123",
+        "ResourceType": "AWS::S3::Bucket",
+        "Replacement": "False",
+        "Scope": [
+          "Properties"
+        ],
+        "Details": [
+          {
+            "Target": {
+              "Attribute": "Properties",
+              "Name": "Tags",
+              "RequiresRecreation": "Never"
+            },
+            "Evaluation": "Static",
+            "ChangeSource": "DirectModification"
+          }
+        ]
+      }
+    }
+  ],
+  "IncludeNestedStacks": false
+}

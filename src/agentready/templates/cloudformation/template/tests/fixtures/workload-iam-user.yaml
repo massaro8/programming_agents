@@ -1,0 +1,11 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Pipeline stack creating an IAM user.
+Metadata:
+  TestExpectation:
+    RuleSet: workload
+    Rules: [workload_no_identity_infrastructure]
+Resources:
+  Person:
+    Type: AWS::IAM::User
+    Properties:
+      Path: /example/

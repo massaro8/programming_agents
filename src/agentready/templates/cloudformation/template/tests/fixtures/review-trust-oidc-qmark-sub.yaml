@@ -1,0 +1,23 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: OIDC subject starting with a single-character wildcard.
+Metadata:
+  TestExpectation:
+    RuleSet: workload
+    Rules: [iam_role_trust_restricted]
+    Ids: [IAM-06]
+Resources:
+  R:
+    Type: AWS::IAM::Role
+    Properties:
+      Path: {'Fn::Sub': '/example/${AWS::Region}/workload/'}
+      PermissionsBoundary: {'Fn::Sub': 'arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/example/boundary'}
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+        - Effect: Allow
+          Principal:
+            Federated: {'Fn::Sub': 'arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.example.com'}
+          Action: sts:AssumeRoleWithWebIdentity
+          Condition:
+            StringEquals: {'token.example.com:aud': x}
+            StringLike: {'token.example.com:sub': '?*'}

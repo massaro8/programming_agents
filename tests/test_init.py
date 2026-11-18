@@ -74,6 +74,10 @@ SHARED = [
     "scripts/hooks.py",
     "scripts/continuity.py",
     "scripts/verification.py",
+    "scripts/architecture_report.py",
+    "scripts/reference_check.py",
+    "scripts/identifier_scan.py",
+    "docs/agent/standards/official-documentation.md",
     "docs/verification.json",
     *[
         f".agents/skills/{name}/evals/cases.json"

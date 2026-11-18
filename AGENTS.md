@@ -37,6 +37,11 @@ Do not recursively read the whole repository by default.
 - Avoid generic `utils.py`; put behavior under the owning capability.
 - Avoid framework abstractions before two real consumers justify them.
 
+## Documentation policy
+
+- When external technical behavior is uncertain, follow `docs/agent/standards/official-documentation.md` before relying on it in implementation.
+- Render the architecture report explicitly with `agentready render .` or the generated repository's `python scripts/project.py render` command; use `--check` to validate freshness.
+
 ## Change policy
 
 - Implement the minimum coherent diff.

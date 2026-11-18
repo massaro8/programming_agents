@@ -1,0 +1,22 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Trust in an external identity provider with an attacker-chosen audience.
+Metadata:
+  TestExpectation:
+    RuleSet: workload
+    Rules: [iam_role_trust_restricted]
+    Ids: [IAM-06]
+Resources:
+  R:
+    Type: AWS::IAM::Role
+    Properties:
+      Path: {'Fn::Sub': '/example/${AWS::Region}/workload/'}
+      PermissionsBoundary: {'Fn::Sub': 'arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/example/boundary'}
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+        - Effect: Allow
+          Principal: {Federated: accounts.google.com}
+          Action: sts:AssumeRoleWithWebIdentity
+          Condition:
+            StringEquals: {'accounts.google.com:aud': attacker-client.apps.googleusercontent.com}
+            StringLike: {'accounts.google.com:sub': '?*'}

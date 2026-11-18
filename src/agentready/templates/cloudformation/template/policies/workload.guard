@@ -1,0 +1,68 @@
+# Rules for catalog stacks (stacks/** except stacks/bootstrap/**), applied together
+# with security.guard. Roles created by the pipeline are workload roles: they carry
+# the workload permissions boundary, live under a workload path, use generated names
+# and administer no identities. The execution role enforces the boundary in IAM;
+# these rules fail before any AWS call.
+let workload_roles = Resources.*[ Type == 'AWS::IAM::Role' ]
+rule workload_role_boundary when %workload_roles !empty {
+  %workload_roles {
+    Properties.PermissionsBoundary exists <<WRK-01 workload role without permissions boundary>>
+    Properties.PermissionsBoundary == /(?i)-workload-boundary$/ or Properties.PermissionsBoundary.'Fn::Sub' == /(?i)-workload-boundary$/ <<WRK-01 permissions boundary must be the project workload boundary>>
+    Properties.Path exists <<WRK-01 workload role without the workload IAM path>>
+    Properties.Path == /\/workload\/$/ or Properties.Path.'Fn::Sub' == /\/workload\/$/ <<WRK-01 workload role path must end with /workload/>>
+    Properties.RoleName !exists <<WRK-02 workload roles use generated names>>
+  }
+}
+
+# Pipeline stacks never create identities other than workload roles.
+let workload_forbidden = Resources.*[
+  Type == 'AWS::IAM::User' or
+  Type == 'AWS::IAM::Group' or
+  Type == 'AWS::IAM::UserToGroupAddition' or
+  Type == 'AWS::IAM::ManagedPolicy' or
+  Type == 'AWS::IAM::OIDCProvider' or
+  Type == 'AWS::IAM::SAMLProvider' or
+  Type == /^AWS::SSO::/ or
+  Type == /^AWS::IdentityStore::/
+]
+rule workload_no_identity_infrastructure when %workload_forbidden !empty {
+  %workload_forbidden.Type !exists <<WRK-03 users, groups, managed policies, identity providers and SSO belong to the bootstrap or the identity owner>>
+}
+
+# Workload policies grant data-plane access only: no IAM administration (except
+# passing workload roles), no role assumption, no Organizations/account actions.
+let workload_inline_allows = %workload_roles[ Properties.Policies exists ].Properties.Policies[*].PolicyDocument.Statement[ Effect == 'Allow' ]
+let workload_policy_resources = Resources.*[
+  Type == 'AWS::IAM::Policy' or
+  Type == 'AWS::IAM::RolePolicy'
+]
+let workload_standalone_allows = %workload_policy_resources.Properties.PolicyDocument.Statement[ Effect == 'Allow' ]
+rule workload_no_identity_administration when %workload_inline_allows !empty or %workload_standalone_allows !empty {
+  when %workload_inline_allows !empty {
+    %workload_inline_allows {
+      Action[*] != /(?i)^(iam|sts|organizations|account|sso|identitystore):/ or Action[*] == /(?i)^iam:PassRole$/ <<WRK-04 workload roles do not administer identities or assume roles>>
+    }
+  }
+  when %workload_standalone_allows !empty {
+    %workload_standalone_allows {
+      Action[*] != /(?i)^(iam|sts|organizations|account|sso|identitystore):/ or Action[*] == /(?i)^iam:PassRole$/ <<WRK-04 workload roles do not administer identities or assume roles>>
+    }
+  }
+}
+
+# Standalone policies and instance profiles attach only to roles of this template.
+let workload_attachments = Resources.*[
+  Type == 'AWS::IAM::Policy' or
+  Type == 'AWS::IAM::InstanceProfile'
+]
+let workload_role_policies = Resources.*[ Type == 'AWS::IAM::RolePolicy' ]
+rule workload_attachments_local when %workload_attachments !empty or %workload_role_policies !empty {
+  when %workload_attachments !empty {
+    %workload_attachments.Properties.Users !exists <<WRK-05 policies attach to roles of this template only>>
+    %workload_attachments.Properties.Groups !exists <<WRK-05 policies attach to roles of this template only>>
+    %workload_attachments.Properties.Roles[*].Ref exists <<WRK-05 attach with Ref to a role of this template, never by name>>
+  }
+  when %workload_role_policies !empty {
+    %workload_role_policies.Properties.RoleName.Ref exists <<WRK-05 attach with Ref to a role of this template, never by name>>
+  }
+}

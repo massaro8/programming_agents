@@ -57,3 +57,17 @@ def test_composed_project(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout)["skill"] == "bug-investigation"
+
+
+def test_hybrid_validate_step_installs_uv_and_syncs(tmp_path):
+    hybrid = tmp_path / "hybrid"
+    generate_project(hybrid, components=["cloudformation"])
+    text = (hybrid / "bitbucket-pipelines.yml").read_text(encoding="utf-8")
+    assert "cfn-lint==1.57.2 uv==0.9.29" in text
+    assert text.index("uv sync --locked --all-groups") < text.index(
+        "python scripts/project.py check"
+    )
+    pure = tmp_path / "cfn"
+    generate_project(pure, family="cloudformation")
+    plain = (pure / "bitbucket-pipelines.yml").read_text(encoding="utf-8")
+    assert "uv==" not in plain and "uv sync" not in plain

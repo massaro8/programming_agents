@@ -150,3 +150,24 @@ def test_doctor_accepts_preexisting_infrastructure_without_new_helper(tmp_path: 
     )
     assert result.returncode == 0, result.stderr
     assert inspect(root).healthy
+
+
+def test_find_yaml_python_skips_interpreters_without_yaml(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[str] = []
+
+    def fake_run(command: list[str], **_: object) -> SimpleNamespace:
+        calls.append(command[0])
+        return SimpleNamespace(returncode=0 if command[0] == sys.executable else 1)
+
+    scripts, executable = ("Scripts", "python.exe") if os.name == "nt" else ("bin", "python")
+    venv_python = tmp_path / ".venv" / scripts / executable
+    venv_python.parent.mkdir(parents=True)
+    venv_python.write_bytes(b"")
+    monkeypatch.setattr(tools, "find_tool", lambda *_: None)
+    monkeypatch.setattr(tools.subprocess, "run", fake_run)
+    assert tools.find_yaml_python(tmp_path) == sys.executable
+    assert str(venv_python) in calls and calls[-1] == sys.executable
+    monkeypatch.setattr(tools.subprocess, "run", lambda *a, **k: SimpleNamespace(returncode=1))
+    assert tools.find_yaml_python(tmp_path) is None

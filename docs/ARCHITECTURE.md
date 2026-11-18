@@ -5,6 +5,14 @@
 AgentReady is a small Python CLI with deterministic core services and bundled methodology/templates.
 The architecture optimizes for testability, no-lock-in, cross-platform behavior, and conservative writes.
 
+## Functional architecture reports
+
+Functional reporting is an explicit, offline capability in `architecture_report.py`.
+It extracts existing repository knowledge into a provenance-bearing model and
+renders portable HTML, shared with optional browser PDF export. The same module
+ships as a standalone project utility, preserved by detach. See
+[ADR 0005](adr/0005-portable-architecture-reports.md).
+
 ## Target package layout
 
 ```text
@@ -199,3 +207,8 @@ both domains conservatively, including DOCS tasks, so labels cannot hide infrast
 
 CloudFormation generation uses domain stacks and a strict ordered catalog; optional native
 Bash/AWS CLI execution is separately configured and authorized. See [ADR 0003](adr/0003-catalog-driven-cloudformation.md).
+
+Bitbucket generation follows [ADR 0004](adr/0004-deploy-only-bitbucket.md), amended by
+[ADR 0006](adr/0006-validated-pipeline-and-guarded-iam-bootstrap.md): a credential-free validation
+step runs before every deploying step; deploy steps are Bash/AWS CLI only with auto/manual catalog
+selection. Python/Hybrid validation also stays local and in GitHub CI.

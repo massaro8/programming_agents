@@ -14,9 +14,15 @@ from agentready.core.profiles import EVOLUTION_SHARED
 from agentready.core.project import Project, ProjectPath
 from agentready.doctor.codebase_map import validate as validate_codebase_map
 from agentready.doctor.evolution import validate as validate_evolution
+from agentready.doctor.references import default_files, find_reference_problems
 from agentready.doctor.work import validate as validate_work
 
-OPTIONAL_SHARED = (*EVOLUTION_SHARED, "scripts/infrastructure_tools.py")
+OPTIONAL_SHARED = (
+    *EVOLUTION_SHARED,
+    "scripts/infrastructure_tools.py",
+    # The infrastructure component maps the same additive standard into this namespace.
+    "docs/infrastructure/standards/official-documentation.md",
+)
 
 CHECKS = (
     "project.root",
@@ -339,11 +345,24 @@ def inspect(root: Path | str = ".") -> DoctorReport:
         if not ref_ok and broken_reference is None:
             broken_reference = ref_pp
         refs_ok &= ref_ok
+    if refs_ok and broken_reference is None:
+        scoped = [
+            path
+            for path in default_files(project.path)
+            if _safe(project, path.relative_to(project.path).as_posix())[1] is not None
+        ]
+        problems = find_reference_problems(project.path, scoped)
+        if problems:
+            refs_ok = False
+            try:
+                broken_reference = ProjectPath(Path(problems[0].file))
+            except (TypeError, ValueError):
+                broken_reference = None
     findings.append(
         _finding(
             "guidance.references",
             refs_ok,
-            "guidance references are safe and present"
+            "guidance references (paths, links, commands) are safe and present"
             if refs_ok
             else "guidance reference is missing or unsafe",
             broken_reference,

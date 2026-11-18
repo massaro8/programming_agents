@@ -14,14 +14,14 @@ SUPPORTED_FAMILIES = ("python", "cloudformation")
 
 def component_path(path: str) -> str | None:
     """Map the additive infrastructure artifacts into a Python repository."""
-    if path.startswith("tests/engine/"):
+    if path.startswith(("tests/engine/", "tests/bootstrap/")):
         return "infrastructure/" + path
     if path.startswith(("templates/", "stacks/", "deployment/", "parameters/", "policies/")) or (
         path.startswith("tests/fixtures/") and path.endswith(".yaml")
     ):
         return "infrastructure/" + path
-    if path == "docs/adr/0001-catalog-driven-cloudformation.md":
-        return "docs/infrastructure/adr/0001-catalog-driven-cloudformation.md"
+    if path.startswith("docs/adr/") and path != "docs/adr/0000-template.md":
+        return path.replace("docs/adr/", "docs/infrastructure/adr/", 1)
     if path.startswith("docs/agent/"):
         return path.replace("docs/agent/", "docs/infrastructure/", 1)
     if path in ("README.md", "docs/ARCHITECTURE.md", ".cfnlintrc"):
@@ -42,6 +42,8 @@ def component_path(path: str) -> str | None:
         "scripts/deploy.sh",
         "scripts/bootstrap.sh",
         "scripts/validate.sh",
+        "scripts/pipeline_check.py",
+        "scripts/template_checks.py",
         ".gitattributes",
         ".githooks/pre-push",
         "scripts/fixture_check.py",

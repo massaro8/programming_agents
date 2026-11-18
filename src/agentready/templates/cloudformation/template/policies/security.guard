@@ -30,3 +30,242 @@ rule storage_tls_policy when %buckets !empty {
     Condition.Bool.'aws:SecureTransport' == 'false'
   }
 }
+
+
+# ---------------------------------------------------------------------------
+# IAM and resource-policy rules. Resources are selected by Type, never by
+# logical ID, Sid or name, so renaming cannot disable a check. Policy documents,
+# statements, Effect, Action and principals must be literal (or the documented
+# intrinsic forms below); anything that cannot be evaluated statically fails.
+# Action names are matched case-insensitively, as IAM evaluates them.
+# cfn-guard 3.2.1 ignores Metadata.guard.SuppressedRules: an exception needs a
+# reviewed change to these rules and an ADR (docs/agent/standards/iam.md).
+# ---------------------------------------------------------------------------
+let iam_roles = Resources.*[ Type == 'AWS::IAM::Role' ]
+let iam_identities = Resources.*[
+  Type == 'AWS::IAM::Role' or
+  Type == 'AWS::IAM::User' or
+  Type == 'AWS::IAM::Group'
+]
+let iam_policies = Resources.*[
+  Type == 'AWS::IAM::ManagedPolicy' or
+  Type == 'AWS::IAM::Policy' or
+  Type == 'AWS::IAM::RolePolicy' or
+  Type == 'AWS::IAM::UserPolicy' or
+  Type == 'AWS::IAM::GroupPolicy'
+]
+let iam_inline_policies = %iam_identities[ Properties.Policies exists ].Properties.Policies[*]
+let iam_statements_inline = %iam_identities[ Properties.Policies exists ].Properties.Policies[*].PolicyDocument.Statement[*]
+let iam_statements_standalone = %iam_policies.Properties.PolicyDocument.Statement[*]
+let iam_allows_inline = %iam_identities[ Properties.Policies exists ].Properties.Policies[*].PolicyDocument.Statement[ Effect == 'Allow' ]
+let iam_allows_standalone = %iam_policies.Properties.PolicyDocument.Statement[ Effect == 'Allow' ]
+
+# IAM-00: documents are literal structures with literal Effect and Action strings
+# in the form service:Name, service:Prefix* or service:* (no '?' and no inner '*').
+rule iam_documents_literal when %iam_identities !empty or %iam_policies !empty {
+  when %iam_inline_policies !empty {
+    %iam_inline_policies {
+      this is_struct <<IAM-00 Policies entries must be literal (no Fn::If)>>
+      PolicyDocument is_struct <<IAM-00 PolicyDocument must be a literal mapping, not a string or intrinsic>>
+      PolicyDocument.Statement is_list <<IAM-00 Statement must be a literal list>>
+    }
+    %iam_statements_inline {
+      this is_struct <<IAM-00 statements must be literal mappings>>
+      Effect in ['Allow', 'Deny'] <<IAM-00 Effect must be exactly Allow or Deny>>
+    }
+  }
+  when %iam_policies !empty {
+    %iam_policies.Properties.PolicyDocument is_struct <<IAM-00 PolicyDocument must be a literal mapping, not a string or intrinsic>>
+    %iam_policies.Properties.PolicyDocument.Statement is_list <<IAM-00 Statement must be a literal list>>
+    %iam_statements_standalone {
+      this is_struct <<IAM-00 statements must be literal mappings>>
+      Effect in ['Allow', 'Deny'] <<IAM-00 Effect must be exactly Allow or Deny>>
+    }
+  }
+}
+
+rule iam_action_syntax when %iam_statements_inline !empty or %iam_statements_standalone !empty {
+  when %iam_statements_inline !empty {
+    %iam_statements_inline[ Action exists ].Action[*] {
+      this is_string <<IAM-00 Action must be literal strings>>
+      this == /(?i)^(\*|[a-z0-9-]+:(\*|[a-z0-9]+\*?))$/ <<IAM-00 Action must be service:Name, service:Prefix* or service:*>>
+    }
+  }
+  when %iam_statements_standalone !empty {
+    %iam_statements_standalone[ Action exists ].Action[*] {
+      this is_string <<IAM-00 Action must be literal strings>>
+      this == /(?i)^(\*|[a-z0-9-]+:(\*|[a-z0-9]+\*?))$/ <<IAM-00 Action must be service:Name, service:Prefix* or service:*>>
+    }
+  }
+}
+
+# IAM-01/02 least privilege for Allow statements (inline and standalone policies).
+rule iam_inline_policies_least_privilege when %iam_allows_inline !empty {
+  %iam_allows_inline {
+    NotAction !exists <<IAM-01 Allow with NotAction grants almost every action>>
+    NotResource !exists <<IAM-01 Allow with NotResource grants almost every resource>>
+    Action exists <<IAM-01 Allow statement without Action>>
+    Action[*] != '*' <<IAM-01 Action '*' is administrator access>>
+    Action[*] != /(?i)^iam:.*\*/ <<IAM-01 IAM actions must be listed explicitly, without wildcards>>
+    Action[*] != /(?i)^(iam:(CreatePolicyVersion|SetDefaultPolicyVersion|CreateAccessKey|CreateLoginProfile|UpdateLoginProfile|AddUserToGroup|AttachUserPolicy|PutUserPolicy|AttachGroupPolicy|PutGroupPolicy|CreateUser)$|organizations:|account:)/ <<IAM-01 action rewrites policies or creates long-lived identities>>
+    when some Resource[*] == '*' {
+      Action[*] != /(?i)^[a-z0-9-]+:\*$/ <<IAM-01 service-wide wildcard on Resource '*'>>
+      Action[*] != /(?i)^iam:(Add|Attach|Change|Create|Deactivate|Delete|Detach|Enable|Pass|Put|Remove|Reset|Resync|Set|Tag|Untag|Update|Upload)/ <<IAM-01 privilege-changing IAM action on Resource '*'>>
+      Action[*] != /(?i)^sts:AssumeRole/ <<IAM-01 sts:AssumeRole on Resource '*'>>
+    }
+    when some Action[*] == /(?i)^(iam:(Add|Attach|Change|Create|Delete|Detach|Pass|Put|Remove|Set|Update)|sts:AssumeRole)/ {
+      Resource[ this is_string ] != /(::\*|:\*:)/ <<IAM-01 IAM/STS write on a wildcard account or partition>>
+      Resource[ this is_struct ].'Fn::Sub' != /(::\*|:\*:)/ <<IAM-01 IAM/STS write on a wildcard account or partition>>
+    }
+    when some Action[*] == /(?i)^iam:PassRole$/ {
+      Condition.*[ keys == 'iam:PassedToService' ] !empty <<IAM-02 iam:PassRole requires an iam:PassedToService condition>>
+      Resource[ this == '*' ] empty <<IAM-02 iam:PassRole on Resource '*'>>
+    }
+  }
+}
+
+rule iam_policy_documents_least_privilege when %iam_allows_standalone !empty {
+  %iam_allows_standalone {
+    NotAction !exists <<IAM-01 Allow with NotAction grants almost every action>>
+    NotResource !exists <<IAM-01 Allow with NotResource grants almost every resource>>
+    Action exists <<IAM-01 Allow statement without Action>>
+    Action[*] != '*' <<IAM-01 Action '*' is administrator access>>
+    Action[*] != /(?i)^iam:.*\*/ <<IAM-01 IAM actions must be listed explicitly, without wildcards>>
+    Action[*] != /(?i)^(iam:(CreatePolicyVersion|SetDefaultPolicyVersion|CreateAccessKey|CreateLoginProfile|UpdateLoginProfile|AddUserToGroup|AttachUserPolicy|PutUserPolicy|AttachGroupPolicy|PutGroupPolicy|CreateUser)$|organizations:|account:)/ <<IAM-01 action rewrites policies or creates long-lived identities>>
+    when some Resource[*] == '*' {
+      Action[*] != /(?i)^[a-z0-9-]+:\*$/ <<IAM-01 service-wide wildcard on Resource '*'>>
+      Action[*] != /(?i)^iam:(Add|Attach|Change|Create|Deactivate|Delete|Detach|Enable|Pass|Put|Remove|Reset|Resync|Set|Tag|Untag|Update|Upload)/ <<IAM-01 privilege-changing IAM action on Resource '*'>>
+      Action[*] != /(?i)^sts:AssumeRole/ <<IAM-01 sts:AssumeRole on Resource '*'>>
+    }
+    when some Action[*] == /(?i)^(iam:(Add|Attach|Change|Create|Delete|Detach|Pass|Put|Remove|Set|Update)|sts:AssumeRole)/ {
+      Resource[ this is_string ] != /(::\*|:\*:)/ <<IAM-01 IAM/STS write on a wildcard account or partition>>
+      Resource[ this is_struct ].'Fn::Sub' != /(::\*|:\*:)/ <<IAM-01 IAM/STS write on a wildcard account or partition>>
+    }
+    when some Action[*] == /(?i)^iam:PassRole$/ {
+      Condition.*[ keys == 'iam:PassedToService' ] !empty <<IAM-02 iam:PassRole requires an iam:PassedToService condition>>
+      Resource[ this == '*' ] empty <<IAM-02 iam:PassRole on Resource '*'>>
+    }
+  }
+}
+
+# IAM-03: AWS-managed policies with administrator or identity-administration power.
+rule iam_no_admin_managed_policies when %iam_identities !empty {
+  %iam_identities[ Properties.ManagedPolicyArns exists ].Properties.ManagedPolicyArns[*] {
+    when this is_string {
+      this != /(?i):policy\/(job-function\/)?(AdministratorAccess|IAMFullAccess|PowerUserAccess|SystemAdministrator|AWSCloudFormationFullAccess|AWSOrganizationsFullAccess)$/ <<IAM-03 administrator managed policy attached>>
+    }
+    when this is_struct {
+      this.Ref exists or this.'Fn::Sub' is_string <<IAM-03 managed policy ARN form cannot be evaluated statically>>
+      when this.'Fn::Sub' exists {
+        this.'Fn::Sub' != /(?i):policy\/(job-function\/)?(AdministratorAccess|IAMFullAccess|PowerUserAccess|SystemAdministrator|AWSCloudFormationFullAccess|AWSOrganizationsFullAccess)$/ <<IAM-03 administrator managed policy attached>>
+      }
+    }
+  }
+}
+
+let iam_access_keys = Resources.*[ Type == 'AWS::IAM::AccessKey' ]
+rule iam_no_access_keys when %iam_access_keys !empty {
+  %iam_access_keys.Type != 'AWS::IAM::AccessKey' <<IAM-04 IAM access keys are long-lived credentials>>
+}
+
+# IAM-05/06: who may assume each role. A permissions boundary limits what a role
+# can do, never who can assume it, so trust is checked on every role.
+let trust_statements = %iam_roles.Properties.AssumeRolePolicyDocument.Statement[*]
+let trust_allows = %iam_roles.Properties.AssumeRolePolicyDocument.Statement[ Effect == 'Allow' ]
+rule iam_role_trust_restricted when %iam_roles !empty {
+  %iam_roles.Properties.AssumeRolePolicyDocument is_struct <<IAM-05 trust policy must be a literal mapping>>
+  %iam_roles.Properties.AssumeRolePolicyDocument.Statement is_list <<IAM-05 trust Statement must be a literal list>>
+  %trust_statements {
+    this is_struct <<IAM-05 trust statements must be literal mappings>>
+    NotPrincipal !exists <<IAM-05 NotPrincipal in a trust policy>>
+    Effect in ['Allow', 'Deny'] <<IAM-05 Effect must be exactly Allow or Deny>>
+  }
+  when %trust_allows !empty {
+    %trust_allows {
+      Principal is_struct <<IAM-05 trust principal '*' or unparsable principal>>
+      Principal[ keys != /^(AWS|Service|Federated)$/ ] empty <<IAM-05 only AWS, Service or Federated principals>>
+      when Principal.AWS exists {
+        Principal.AWS[*] {
+          this is_struct <<IAM-05 AWS principal must be same-account (Fn::Sub with ${AWS::AccountId} or Ref AWS::AccountId)>>
+          this.'Fn::Sub' == /^arn:\$\{AWS::Partition\}:iam::\$\{AWS::AccountId\}:/ or this.Ref == 'AWS::AccountId' <<IAM-05 AWS principal outside this account or not statically determinable>>
+        }
+      }
+      when some Principal.AWS[*].Ref == 'AWS::AccountId' or some Principal.AWS[*].'Fn::Sub' == /:root$/ {
+        some Condition.*[ keys == 'aws:PrincipalArn' ] !empty <<IAM-05 account-root trust requires an aws:PrincipalArn condition>>
+        Condition.*[ keys == 'aws:PrincipalArn' ][*] {
+          this.'Fn::Sub' == /^arn:\$\{AWS::Partition\}:iam::\$\{AWS::AccountId\}:role\/[^*?]/ <<IAM-05 aws:PrincipalArn must name same-account roles, never a wildcard>>
+        }
+      }
+      when Principal.Service exists {
+        Principal.Service[*] is_string <<IAM-05 service principals must be literal>>
+        Principal.Service[*] == /^[a-z0-9.-]+\.amazonaws\.com(\.cn)?$/ <<IAM-05 service principal must be an AWS service>>
+      }
+      when Principal.Federated exists {
+        Principal.Federated[*] {
+          this is_struct <<IAM-06 federated principal must be this account's OIDC provider (no external identity providers)>>
+          this.Ref exists or this.'Fn::Sub' == /^arn:\$\{AWS::Partition\}:iam::\$\{AWS::AccountId\}:oidc-provider\/.+/ <<IAM-06 federated principal must be this account's OIDC provider>>
+        }
+        Action[*] == /(?i)^sts:AssumeRoleWithWebIdentity$/ <<IAM-06 federated trust must use sts:AssumeRoleWithWebIdentity>>
+        Condition.StringEquals[ keys == /:aud$/ ] !empty <<IAM-06 OIDC trust requires StringEquals on the aud claim>>
+        some Condition.*[ keys == /:sub$/ ] !empty <<IAM-06 OIDC trust requires a sub claim condition>>
+        Condition.*[ keys == /:sub$/ ][*][ this is_string ] == /^[^*?:]+:/ <<IAM-06 OIDC sub must start with a literal repository segment (no leading wildcard)>>
+        Condition.*[ keys == /:sub$/ ][*][ this is_struct ].Ref exists <<IAM-06 OIDC sub must be a literal or a Ref to a pattern-validated parameter>>
+      }
+    }
+  }
+}
+
+# RES-01: resource-based policies grant only to this account's principals or AWS
+# services; Principal '*' is allowed only in Deny statements (for example TLS-only).
+let resource_policies = Resources.*[
+  Type == 'AWS::S3::BucketPolicy' or
+  Type == 'AWS::SQS::QueuePolicy' or
+  Type == 'AWS::SNS::TopicPolicy'
+]
+let resource_policy_allows = %resource_policies.Properties.PolicyDocument.Statement[ Effect == 'Allow' ]
+let kms_keys = Resources.*[ Type == 'AWS::KMS::Key' ]
+let kms_allows = %kms_keys.Properties.KeyPolicy.Statement[ Effect == 'Allow' ]
+rule resource_policy_principals when %resource_policies !empty or %kms_keys !empty {
+  when %resource_policies !empty {
+    %resource_policies.Properties.PolicyDocument is_struct <<RES-01 resource policy must be a literal mapping>>
+    %resource_policies.Properties.PolicyDocument.Statement is_list <<RES-01 Statement must be a literal list>>
+    %resource_policies.Properties.PolicyDocument.Statement[*].Effect in ['Allow', 'Deny'] <<RES-01 Effect must be exactly Allow or Deny>>
+  }
+  when %kms_keys !empty {
+    %kms_keys.Properties.KeyPolicy is_struct <<RES-01 key policy must be a literal mapping>>
+    %kms_keys.Properties.KeyPolicy.Statement is_list <<RES-01 Statement must be a literal list>>
+    %kms_keys.Properties.KeyPolicy.Statement[*].Effect in ['Allow', 'Deny'] <<RES-01 Effect must be exactly Allow or Deny>>
+  }
+  when %resource_policy_allows !empty {
+    %resource_policy_allows {
+      Principal is_struct <<RES-01 Allow to Principal '*' in a resource policy>>
+      Principal[ keys != /^(AWS|Service)$/ ] empty <<RES-01 only AWS or Service principals>>
+      when Principal.AWS exists {
+        Principal.AWS[*] {
+          this.'Fn::Sub' == /^arn:\$\{AWS::Partition\}:iam::\$\{AWS::AccountId\}:/ or this.Ref == 'AWS::AccountId' <<RES-01 resource policy grants to another account or an undeterminable principal>>
+        }
+      }
+    }
+  }
+  when %kms_allows !empty {
+    %kms_allows {
+      Principal is_struct <<RES-01 Allow to Principal '*' in a key policy>>
+      Principal[ keys != /^(AWS|Service)$/ ] empty <<RES-01 only AWS or Service principals>>
+      when Principal.AWS exists {
+        Principal.AWS[*] {
+          this.'Fn::Sub' == /^arn:\$\{AWS::Partition\}:iam::\$\{AWS::AccountId\}:/ or this.Ref == 'AWS::AccountId' <<RES-01 key policy grants to another account or an undeterminable principal>>
+        }
+      }
+    }
+  }
+}
+
+# RES-02: Lambda permissions only for AWS services, scoped to a source.
+let lambda_permissions = Resources.*[ Type == 'AWS::Lambda::Permission' ]
+rule lambda_permission_scoped when %lambda_permissions !empty {
+  %lambda_permissions.Properties {
+    Principal is_string <<RES-02 Lambda permission principal must be literal>>
+    Principal == /^[a-z0-9.-]+\.amazonaws\.com$/ <<RES-02 Lambda permission only for AWS service principals>>
+    SourceAccount exists or SourceArn exists <<RES-02 Lambda permission needs SourceAccount or SourceArn>>
+  }
+}

@@ -6,6 +6,8 @@ import argparse
 import json
 
 FAMILY = "python"
+# Family-specific verification command (the generator rewrites it for non-Python families).
+VERIFY_COMMAND = "uv run python scripts/project.py check"
 
 EXPECTED_SKILLS = (
     "bug-investigation",
@@ -65,6 +67,15 @@ if FAMILY == "cloudformation":
         "cloudformation-change" if name == "feature-builder" else name for name in EXPECTED_SKILLS
     )
     ROUTES["FEATURE"]["skill"] = "cloudformation-change"
+    ROUTES["FEATURE"]["standards"] = (
+        "docs/agent/standards/cloudformation.md",
+        "docs/agent/standards/iam.md",
+        "docs/agent/standards/testing.md",
+    )
+    ROUTES["SECURITY"]["standards"] = (
+        "docs/agent/standards/security.md",
+        "docs/agent/standards/iam.md",
+    )
 
 COMPLEXITIES = ("TRIVIAL", "LOCAL", "CROSS_MODULE", "ARCHITECTURAL")
 RISK_SIGNALS = (

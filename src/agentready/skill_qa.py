@@ -102,7 +102,7 @@ def check(root: Path, name: str | None = None) -> list[dict[str, str]]:
                 # Existing SKILL.md links are relative to their skill directory.
                 candidate = Path(relative).parent / target
                 resolved = (root.absolute() / candidate).resolve()
-                rel = resolved.relative_to(root.absolute()).as_posix()
+                rel = resolved.relative_to(root.absolute().resolve()).as_posix()
                 # Resolve lexical .. but inspect the original traversal for unsafe links.
                 cursor = root.absolute() / Path(relative).parent
                 for part in Path(target).parts:

@@ -18,7 +18,7 @@ description: Use before creating or moving a source module when its architectura
 6. If placement is implemented, run architecture check and relevant tests.
 
 ## Context and commands
-If placement serves a work item, start with `python scripts/project.py context --next`; otherwise use `AGENTS.md` and `docs/agent/index.md` directly.
+If placement serves a work item, start with `python scripts/project.py context`; otherwise use `AGENTS.md` and `docs/agent/index.md` directly.
 Use `rg` for imports and responsibility names. Run `python scripts/architecture_check.py` when available.
 
 ## Escalate or stop

@@ -1,10 +1,15 @@
 # Architecture
 
-CloudFormation stacks under `stacks/<domain>/` own resources and stable parameter/output
-contracts. The four-column catalog owns order and environment enablement; directories own
-responsibility. Guard owns static policy checks. Standalone Python owns local governance.
-Bash/AWS CLI owns an optional, separately configured and authorized change-set workflow.
+CloudFormation stacks under `stacks/<domain>/` own resources and stable output contracts.
+The five-column catalog (`stacks/catalog.conf`) owns order and environment enablement;
+directories own responsibility. Deployment identities live in `stacks/bootstrap/`, outside
+the catalog, and change only through the guarded operator script `scripts/bootstrap.sh`.
+Guard rule sets in `policies/` own static policy checks, selected by template location.
+Standalone Python owns local governance and validation; Bash/AWS CLI owns the change-set
+workflow.
 
-Default CI validates offline. Bootstrap IAM is operator controlled and outside the catalog.
-No generated application imports AgentReady. See [engineering](infrastructure/ENGINEERING.md)
-for catalog, OIDC, configuration, review, failure and rollback contracts.
+Bitbucket runs a credential-free validation step before every deploying step; deployment
+steps use OIDC and the AWS CLI image only. GitHub CI validates. No generated application
+imports AgentReady. See [engineering](infrastructure/ENGINEERING.md) for catalog, OIDC,
+configuration, preflight, review, failure and rollback contracts, and
+[ADR 0003](adr/0003-validated-pipeline-and-guarded-bootstrap.md).

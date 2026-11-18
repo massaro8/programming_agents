@@ -19,7 +19,7 @@ description: Use for a READY MAINTENANCE item changing dependencies, developer t
 7. Sync indexes and mark DONE only after acceptance and required checks pass.
 
 ## Context and commands
-Start with `python scripts/project.py context --next` (or the explicit work ID); if tooling is unavailable, follow `AGENTS.md` and `docs/agent/index.md` manually.
+Start with `python scripts/project.py context` (or the explicit work ID); if tooling is unavailable, follow `AGENTS.md` and `docs/agent/index.md` manually.
 Consult `docs/agent/standards/dependencies.md` and applicable CI workflow. Use project lock and verification commands.
 
 ## Escalate or stop

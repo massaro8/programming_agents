@@ -19,7 +19,7 @@ description: Use for a READY DOCS item that changes project guidance, reference 
 7. Record changes and verification, sync indexes, and mark DONE only when acceptance is met.
 
 ## Context and commands
-Start with `python scripts/project.py context --next` (or the explicit work ID); if tooling is unavailable, follow `AGENTS.md` and `docs/agent/index.md` manually.
+Start with `python scripts/project.py context` (or the explicit work ID); if tooling is unavailable, follow `AGENTS.md` and `docs/agent/index.md` manually.
 Use `rg` to locate references. Run documented link or generation checks and execute examples when practical; do not claim unrun verification.
 
 ## Escalate or stop

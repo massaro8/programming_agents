@@ -9,6 +9,7 @@ from io import TextIOWrapper
 from pathlib import Path
 
 from agentready import __version__
+from agentready.architecture_report import render_report
 from agentready.detach.service import DetachError, detach_project
 from agentready.doctor.inspector import format_report, inspect
 from agentready.doctor.serialization import serialize_report
@@ -57,6 +58,13 @@ def build_parser() -> argparse.ArgumentParser:
     bootstrap_parser.add_argument("path", nargs="?", type=Path, default=Path("."))
     doctor_parser.add_argument("path", nargs="?", type=Path, default=Path("."))
     doctor_parser.add_argument("--format", choices=("human", "json"), default="human")
+    report_parser = subparsers.add_parser(
+        "render", help="render a deterministic architecture report"
+    )
+    report_parser.add_argument("path", nargs="?", type=Path, default=Path("."))
+    report_parser.add_argument("--format", choices=("html", "pdf"), default="html")
+    report_parser.add_argument("--output", type=Path)
+    report_parser.add_argument("--check", action="store_true", help="fail if the report is stale")
     detach_parser = subparsers.add_parser("detach", help="remove AgentReady maintenance metadata")
     detach_parser.add_argument("path", nargs="?", type=Path, default=Path("."))
     for command in ("skill", "hooks", "checkpoint", "resume"):
@@ -122,6 +130,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         else:
             print(format_report(report))
         return 0 if report.healthy else 1
+    if args.command == "render":
+        try:
+            output = render_report(
+                args.path, output=args.output, check=args.check, format=args.format
+            )
+        except (ValueError, OSError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        print(f"Architecture report at {output}")
+        return 0
     if args.command == "detach":
         try:
             detach_project(args.path)

@@ -1,0 +1,17 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Bootstrap template adding an EC2-trusted role.
+Metadata:
+  TestExpectation:
+    RuleSet: bootstrap
+    Rules: [bootstrap_identity_classes]
+Resources:
+  AnyName:
+    Type: AWS::IAM::Role
+    Properties:
+      Path: /example/ci/
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: ec2.amazonaws.com}
+            Action: sts:AssumeRole

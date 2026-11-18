@@ -123,8 +123,28 @@ def test_legacy_manifest_and_skills_remain_accepted(repository: Path) -> None:
         (repository / relative).unlink()
         text = text.replace(f'  "{relative}",\n', "")
     manifest.write_text(text)
+    agents = repository / "AGENTS.md"
+    agents.write_text(
+        "\n".join(
+            line
+            for line in agents.read_text(encoding="utf-8").splitlines()
+            if "official documentation policy" not in line
+        )
+        + "\n",
+        encoding="utf-8",
+    )
     for path in (repository / ".agents/skills").glob("*/SKILL.md"):
         path.write_text(path.read_text().split("\n## Purpose", 1)[0])
+    # Older projects predate the policy file, so their agent index never linked to it.
+    index = repository / "docs/agent/index.md"
+    index.write_text(
+        re.sub(
+            r"\[([^\]]+)\]\(standards/official-documentation\.md\)",
+            r"\1",
+            index.read_text(encoding="utf-8"),
+        ),
+        encoding="utf-8",
+    )
     before = snapshot(repository)
     report = inspect(repository)
     assert report.healthy

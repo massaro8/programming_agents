@@ -20,7 +20,7 @@ description: Use for a READY SECURITY item or a requested defensive review of tr
 8. Mark DONE only in implementation mode after acceptance and checks pass.
 
 ## Context and commands
-For an implementation item, start with `python scripts/project.py context --next` (or its ID); review-only work needs no item. If tooling is unavailable, follow `AGENTS.md` and `docs/agent/index.md` manually.
+For an implementation item, start with `python scripts/project.py context` (or its ID); review-only work needs no item. If tooling is unavailable, follow `AGENTS.md` and `docs/agent/index.md` manually.
 Use `docs/agent/standards/security.md` and targeted tests. Never execute untrusted inputs or disclose credentials.
 
 ## Escalate or stop

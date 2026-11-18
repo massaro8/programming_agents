@@ -10,7 +10,7 @@ Bootstrap prepares tools, syncs and checks the project. Afterwards run `python s
 
 ## Repository organization
 
-`stacks/<domain>/` owns resources, inputs and outputs; `stacks/catalog.conf` defines stage order and environment enablement; `parameters/` stores synthetic environment parameter values; `policies/` owns Guard security constraints. `scripts/` contains standard-library governance commands. `.agents/skills/` is canonical; Claude adapters point there. Work records live in `docs/work/`; verification receipts in `docs/verification/` and checkpoints in `docs/work/checkpoints/`.
+`stacks/<domain>/` owns resources, inputs and outputs; `stacks/catalog.conf` defines stage order and environment enablement; `stacks/bootstrap/` holds IAM bootstrap templates kept out of the catalog; `policies/` owns Guard security constraints. `scripts/` contains standard-library governance commands. `.agents/skills/` is canonical; Claude adapters point there. Work records live in `docs/work/`; verification receipts in `docs/verification/` and checkpoints in `docs/work/checkpoints/`.
 
 ## Add an infrastructure component
 
@@ -35,6 +35,7 @@ register templates in lexical stage order, and use stable parameter/output names
 Read [the engineering contract](docs/infrastructure/ENGINEERING.md) for SSM inputs,
 explicit branch/account/region mapping, OIDC provider/bootstrap/DeploymentRole/ExecutionRole
 separation, optional pre-push hooks and Bitbucket custom steps. `deployment/environments.conf`
-is deliberately unconfigured. Default pipelines only validate; no AWS writes run on pushes.
-The optional Bash/AWS CLI runner requires separate plan and exact-change-set execution
-authorization and rejects removal/replacement risk. It has no Python deployment dependencies.
+is deliberately unconfigured. Bitbucket validates without credentials, then deploys with Bash/AWS CLI,
+auto/manual selection and OIDC; `scripts/bootstrap.sh` is the guarded operator procedure for IAM.
+Configured auto/manual batches execute Add-only change sets; Modify changes require
+separate exact-ARN review. Removal/replacement risk is rejected. It has no Python deployment dependencies.

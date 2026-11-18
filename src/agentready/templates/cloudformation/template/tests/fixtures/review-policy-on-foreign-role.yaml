@@ -1,0 +1,19 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Inline policy attached by name to a role outside the template.
+Metadata:
+  TestExpectation:
+    RuleSet: workload
+    Rules: [workload_attachments_local]
+    Ids: [WRK-05]
+Resources:
+  P:
+    Type: AWS::IAM::RolePolicy
+    Properties:
+      PolicyName: x
+      RoleName: example-ci-role
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+        - Effect: Allow
+          Action: ['s3:GetObject']
+          Resource: '*'

@@ -18,7 +18,7 @@ description: Use to locate ownership, behavior, boundaries, or tests in an unfam
 6. Return evidence-backed paths and symbols with a concise boundary summary and next checks.
 
 ## Context and commands
-If exploration serves a work item, start with `python scripts/project.py context --next`; otherwise use `AGENTS.md` and `docs/agent/index.md` directly.
+If exploration serves a work item, start with `python scripts/project.py context`; otherwise use `AGENTS.md` and `docs/agent/index.md` directly.
 Use `rg --files` and `rg -n`; follow [exploration workflow](../../../docs/agent/workflows/repo-explore.md) and context-efficiency standard.
 
 ## Escalate or stop

@@ -1,0 +1,11 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Lambda permission for Principal '*'.
+Metadata:
+  TestExpectation:
+    RuleSet: workload
+    Rules: [lambda_permission_scoped]
+    Ids: [RES-02]
+Resources:
+  LP:
+    Type: AWS::Lambda::Permission
+    Properties: {FunctionName: f, Action: 'lambda:InvokeFunction', Principal: '*'}

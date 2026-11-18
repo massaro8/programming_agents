@@ -1,0 +1,11 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Long-lived IAM access key.
+Metadata:
+  TestExpectation:
+    RuleSet: security
+    Rules: [iam_no_access_keys]
+Resources:
+  Key:
+    Type: AWS::IAM::AccessKey
+    Properties:
+      UserName: example
