@@ -21,8 +21,15 @@ cd "$work/project"
 printf '%s\n' 'sandbox sandbox SANDBOX_ACCOUNT eu-west-1 SANDBOX_DEPLOYMENT_ROLE SANDBOX_EXECUTION_ROLE project' >deployment/environments.conf
 printf '%s\n' 'Resources: {}' >stacks/storage/example.yaml
 catalog() { printf '%s\n' '03-storage artifact-storage stacks/storage/example.yaml sandbox' >stacks/catalog.conf; }
-pass() { bash scripts/deploy.sh "$@" >"$work/result" 2>&1 || { cat "$work/result"; exit 1; }; }
-fail() { if bash scripts/deploy.sh "$@" >"$work/result" 2>&1; then echo "Unexpected success: $*"; exit 1; fi; }
+# Stand-in for the receipt that `project.py check` writes after a successful validation (same format).
+receipt() {
+  local templates
+  mkdir -p .validation
+  mapfile -t templates < <(find stacks -type f \( -name '*.yaml' -o -name '*.yml' \) | sort)
+  sha256sum stacks/catalog.conf deployment/environments.conf "${templates[@]}" >.validation/deploy-receipt.sha256
+}
+pass() { [[ -n ${KEEP_RECEIPT:-} ]] || receipt; bash scripts/deploy.sh "$@" >"$work/result" 2>&1 || { cat "$work/result"; exit 1; }; }
+fail() { [[ -n ${KEEP_RECEIPT:-} ]] || receipt; if bash scripts/deploy.sh "$@" >"$work/result" 2>&1; then echo "Unexpected success: $*"; exit 1; fi; }
 expect() { grep -q "$1" "$work/result" || { cat "$work/result"; exit 1; }; }
 arn=arn:aws:cloudformation:eu-west-1:123456789012:changeSet/review/unique
 catalog
@@ -49,7 +56,7 @@ fail plan sandbox artifact-storage
 expect authorize-plan
 pass plan sandbox artifact-storage --authorize-plan
 expect 'Plan only'
-! grep -q execute-change-set "$MOCK_LOG"
+! grep -q execute-change-set "$MOCK_LOG" || { echo 'Plan-only run executed a change set'; exit 1; }
 MOCK_PARAMETERS=$'Required\tNone\tFalse' fail plan sandbox artifact-storage --authorize-plan
 expect 'Missing required input'
 MOCK_PARAMETERS=$'SsmKey\t/path/to/parameter\tFalse' pass plan sandbox artifact-storage --authorize-plan
@@ -66,6 +73,16 @@ expect failed
 fail execute sandbox "$arn" --authorize-execution different
 MOCK_EXECUTION_ROLE=arn:aws:iam::123456789012:role/wrong fail execute sandbox "$arn" --authorize-execution "$arn"
 expect ExecutionRole
+# Synthetic unsigned JWTs (the simulator never validates them): exp in the past / far future.
+jwt() { printf 'eyJhbGciOiJub25lIn0.%s.c2ln' "$(printf '{"sub":"x","exp":%s}' "$1" | base64 | tr -d '=
+' | tr '/+' '_-')"; }
+executions=$(grep -c 'execute-change-set' "$MOCK_LOG" || true)
+BITBUCKET_STEP_OIDC_TOKEN=$(jwt 1000) fail execute sandbox "$arn" --authorize-execution "$arn"
+expect 'OIDC token expires in'
+[[ $(grep -c 'execute-change-set' "$MOCK_LOG" || true) == "$executions" ]] || { echo 'Expired token reached execute-change-set'; exit 1; }
+BITBUCKET_STEP_OIDC_TOKEN=$(jwt 4102444800) pass --auth-only
+expect 'token lifetime left: [0-9]* s'
+! grep -q 'eyJ' "$work/result" || { echo 'Token content logged'; exit 1; }
 pass execute sandbox "$arn" --authorize-execution "$arn"
 MOCK_EXECUTION_FAILURE=1 fail execute sandbox "$arn" --authorize-execution "$arn"
 expect 'execution failed'
@@ -113,7 +130,7 @@ catalog
 # Pipeline aliases use OIDC only, select by trigger, and never auto-execute Modify.
 : >"$MOCK_LOG"
 pass --auth-only
-! grep -q cloudformation "$MOCK_LOG"
+! grep -q cloudformation "$MOCK_LOG" || { echo '--auth-only called CloudFormation'; exit 1; }
 expect 'nothing deployed'
 : >"$MOCK_LOG"
 MOCK_CHANGES=$'Add\tArtifacts\tAWS::S3::Bucket\tNone' pass
@@ -124,7 +141,7 @@ expect 'Modify requires explicit change-set review'
 printf '%s\n' '03-storage artifact-storage stacks/storage/example.yaml sandbox manual' >stacks/catalog.conf
 : >"$MOCK_LOG"
 pass
-! grep -q create-change-set "$MOCK_LOG"
+! grep -q create-change-set "$MOCK_LOG" || { echo 'Manual stack created a change set on push'; exit 1; }
 MOCK_CHANGES=$'Add\tArtifacts\tAWS::S3::Bucket\tNone' pass --manual artifact-storage
 fail --manual artifact-storage,artifact-storage
 expect Duplicate
@@ -193,7 +210,7 @@ printf '%s\n' 'Resources: {}' 'Outputs:' '  MissingInput:' '    Value: example' 
 : >"$MOCK_LOG"
 MOCK_MISSING=1 pass preflight sandbox first,second
 expect 'Preflight passed'
-! grep -q create-change-set "$MOCK_LOG"
+! grep -q create-change-set "$MOCK_LOG" || { echo 'Read-only preflight created a change set'; exit 1; }
 # A key outside the Outputs block, or a nested key, must not count as a provider (fail-closed static scan).
 printf '%s\n' 'Resources: {}' 'Metadata:' '  MissingInput:' '    Value: x' >stacks/storage/first.yml
 MOCK_MISSING=1 fail preflight sandbox first,second
@@ -239,4 +256,90 @@ expect 'only by scripts/bootstrap.sh'
 printf '%s\n' '00-bootstrap roles stacks/Bootstrap/roles.yaml sandbox' >stacks/catalog.conf
 fail catalog
 catalog
+# RT-ENG-05: direct runs cannot skip validation. No receipt, a stale receipt or an incomplete receipt stops
+# plan/execute/preflight and the pipeline aliases before any AWS call; read-only identity checks stay available.
+: >"$MOCK_LOG"
+rm -rf .validation
+KEEP_RECEIPT=1 fail plan sandbox artifact-storage --authorize-plan
+expect 'Missing validation receipt'
+KEEP_RECEIPT=1 fail
+expect 'Missing validation receipt'
+KEEP_RECEIPT=1 fail execute sandbox "$arn" --authorize-execution "$arn"
+expect 'Missing validation receipt'
+KEEP_RECEIPT=1 fail preflight sandbox artifact-storage
+expect 'Missing validation receipt'
+[[ ! -s $MOCK_LOG ]] || { echo 'AWS was called without a validation receipt'; exit 1; }
+KEEP_RECEIPT=1 pass --auth-only
+receipt
+printf '%s\n' 'Resources: {}' '# changed after validation' >stacks/storage/example.yaml
+: >"$MOCK_LOG"
+KEEP_RECEIPT=1 fail plan sandbox artifact-storage --authorize-plan
+expect 'changed after validation'
+[[ ! -s $MOCK_LOG ]] || { echo 'AWS was called with a stale receipt'; exit 1; }
+printf '%s\n' 'Resources: {}' >stacks/storage/example.yaml
+receipt
+grep -v 'example.yaml' .validation/deploy-receipt.sha256 >"$work/partial"; cp "$work/partial" .validation/deploy-receipt.sha256
+KEEP_RECEIPT=1 fail plan sandbox artifact-storage --authorize-plan
+expect 'does not cover stacks/storage/example.yaml'
+receipt; printf 'not-a-hash  stacks/catalog.conf\n' >>.validation/deploy-receipt.sha256
+KEEP_RECEIPT=1 fail plan sandbox artifact-storage --authorize-plan
+expect 'Malformed validation receipt'
+# The change set to execute must contain the validated template, not just target a catalog stack.
+rm -f "$MOCK_LOG.template" "$MOCK_LOG.stack"
+: >"$MOCK_LOG"
+MOCK_PLANNED_TEMPLATE='Resources: {Injected: {Type: AWS::IAM::Role}}' fail execute sandbox "$arn" --authorize-execution "$arn"
+expect 'differs from the validated catalog template'
+! grep -q execute-change-set "$MOCK_LOG" || { echo 'Executed a change set with an unvalidated template'; exit 1; }
+# Identity, key and permission additions are never auto-executed (bucket policies still are).
+MOCK_CHANGES=$'Add\tRole\tAWS::IAM::Role\tNone' fail execute-additions sandbox "$arn" --authorize-execution "$arn"
+expect 'requires explicit change-set review'
+MOCK_CHANGES=$'Add\tKey\tAWS::KMS::Key\tNone' fail execute-additions sandbox "$arn" --authorize-execution "$arn"
+expect 'requires explicit change-set review'
+MOCK_CHANGES=$'Add\tRole\tAWS::IAM::Role\tNone' pass execute sandbox "$arn" --authorize-execution "$arn"
+# Environments whose stack prefixes overlap would share IAM resource patterns.
+cp deployment/environments.conf "$work/config"
+printf '%s\n' 'sandbox-eu sandbox-eu SANDBOX_ACCOUNT eu-west-1 SANDBOX_DEPLOYMENT_ROLE SANDBOX_EXECUTION_ROLE project' >>deployment/environments.conf
+fail inspect sandbox
+expect 'overlapping stack prefixes'
+cp "$work/config" deployment/environments.conf
+# The engine refuses the stack name reserved for the bootstrap.
+printf '%s\n' '03-storage bootstrap stacks/storage/example.yaml sandbox' >stacks/catalog.conf
+fail catalog
+expect 'reserved'
+printf '%s\n' '03-storage app-bootstrap stacks/storage/example.yaml sandbox' >stacks/catalog.conf
+fail catalog
+expect 'reserved'
+catalog
+# Hybrid layout: scripts at the repository root, deployment inputs under infrastructure/, and the root
+# receipt names infrastructure/-prefixed paths (as `project.py check` writes it there).
+hybrid="$work/hybrid"
+mkdir -p "$hybrid/scripts" "$hybrid/infrastructure"
+cp scripts/cfn_lib.sh scripts/deploy.sh "$hybrid/scripts/"
+cp -r stacks deployment "$hybrid/infrastructure/"
+hybrid_receipt() { # path prefix written into the root receipt: infrastructure/ (correct) or '' (wrong)
+  mkdir -p "$hybrid/.validation"
+  (
+    cd "$hybrid/infrastructure"
+    mapfile -t templates < <(find stacks -type f \( -name '*.yaml' -o -name '*.yml' \) | sort)
+    sha256sum stacks/catalog.conf deployment/environments.conf "${templates[@]}"
+  ) | sed "s#^\([0-9a-f]*\) \([ *]\)#\1 \2$1#" >"$hybrid/.validation/deploy-receipt.sha256"
+}
+hybrid_run() { if bash "$hybrid/scripts/deploy.sh" "$@" >"$work/result" 2>&1; then return 0; else return 1; fi; }
+hybrid_receipt infrastructure/
+hybrid_run plan sandbox artifact-storage --authorize-plan || { cat "$work/result"; echo 'Hybrid receipt refused'; exit 1; }
+expect 'Plan only'
+# A receipt inside infrastructure/ is not the root receipt.
+rm -rf "$hybrid/.validation"
+mkdir -p "$hybrid/infrastructure/.validation"
+(cd "$hybrid/infrastructure" && sha256sum stacks/catalog.conf deployment/environments.conf stacks/storage/example.yaml >.validation/deploy-receipt.sha256)
+! hybrid_run plan sandbox artifact-storage --authorize-plan || { echo 'Hybrid accepted a receipt under infrastructure/'; exit 1; }
+expect 'Missing validation receipt'
+rm -rf "$hybrid/infrastructure/.validation"
+hybrid_receipt ''
+! hybrid_run plan sandbox artifact-storage --authorize-plan || { echo 'Hybrid accepted unprefixed receipt paths'; exit 1; }
+expect 'does not cover infrastructure/'
+hybrid_receipt infrastructure/
+printf '%s\n' '# changed after validation' >>"$hybrid/infrastructure/stacks/storage/example.yaml"
+! hybrid_run plan sandbox artifact-storage --authorize-plan || { echo 'Hybrid accepted a changed template'; exit 1; }
+expect 'receipt mismatch'
 printf '%s\n' 'Engine offline regression tests passed'

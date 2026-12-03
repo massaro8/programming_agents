@@ -8,6 +8,8 @@ import pytest
 
 from agentready.render.generator import generate_project
 
+pytestmark = pytest.mark.security
+
 
 @pytest.fixture
 def infrastructure(tmp_path: Path) -> Path:

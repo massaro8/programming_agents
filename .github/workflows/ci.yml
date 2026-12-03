@@ -8,30 +8,66 @@ on:
 permissions:
   contents: read
 
+# FULL verification is the union of the `static` job and every `tests` shard. Shards are defined by
+# pytest markers in scripts/test_tiers.py (SHARDS) and `check-shards` fails the build if a test falls
+# outside every shard or into two, so splitting can never silently drop a test.
+
 jobs:
-  quality:
+  static:
+    name: static (${{ matrix.platform.os }}, py${{ matrix.platform.python }})
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-latest
-            python: "3.12"
-          - os: windows-latest
-            python: "3.12"
-          - os: ubuntu-latest
-            python: "3.14"
-    runs-on: ${{ matrix.os }}
+        platform:
+          - { os: ubuntu-latest, python: "3.12" }
+          - { os: windows-latest, python: "3.12" }
+          - { os: ubuntu-latest, python: "3.14" }
+    runs-on: ${{ matrix.platform.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
         with:
           enable-cache: true
-      - run: uv python install ${{ matrix.python }}
-      - run: uv sync --locked --all-groups --python ${{ matrix.python }}
-      - run: uv run --python ${{ matrix.python }} ruff format --check .
-      - run: uv run --python ${{ matrix.python }} ruff check .
-      - run: uv run --python ${{ matrix.python }} mypy src
-      # Serial tests avoid Windows installed-launcher contention. Pytest reports privilege skips.
-      - run: uv run --python ${{ matrix.python }} pytest
+      - run: uv python install ${{ matrix.platform.python }}
+      - run: uv sync --locked --all-groups --python ${{ matrix.platform.python }}
+      - run: uv run --python ${{ matrix.platform.python }} ruff format --check .
+      - run: uv run --python ${{ matrix.platform.python }} ruff check .
+      - run: uv run --python ${{ matrix.platform.python }} mypy src
+      - run: uv run --python ${{ matrix.platform.python }} python scripts/test_tiers.py check-shards
       - run: uv build
-      - run: uv run --python ${{ matrix.python }} python scripts/generate_codebase_map.py --check
+      - run: uv run --python ${{ matrix.platform.python }} python scripts/generate_codebase_map.py --check
+
+  shellcheck:
+    # Bash ships only in the CloudFormation profile (deploy/bootstrap engine and its offline tests).
+    # Pinned ShellCheck 0.10.0 (official binary packaged on PyPI as shellcheck-py); warnings fail.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      # From the template root: scripts source scripts/cfn_lib.sh relative to it.
+      - working-directory: src/agentready/templates/cloudformation/template
+        run: >-
+          find . -name '*.sh' -print0
+          | xargs -0 uvx --from shellcheck-py==0.10.0.1 shellcheck --severity=warning
+
+  tests:
+    name: tests ${{ matrix.shard }} (${{ matrix.platform.os }}, py${{ matrix.platform.python }})
+    strategy:
+      fail-fast: false
+      matrix:
+        platform:
+          - { os: ubuntu-latest, python: "3.12" }
+          - { os: windows-latest, python: "3.12" }
+          - { os: ubuntu-latest, python: "3.14" }
+        shard: [unit, generated-0, generated-1, generated-2, slow, engine-standalone, engine-hybrid]
+    runs-on: ${{ matrix.platform.os }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+        with:
+          enable-cache: true
+      - run: uv python install ${{ matrix.platform.python }}
+      - run: uv sync --locked --all-groups --python ${{ matrix.platform.python }}
+      # Each shard runs serially in its own job; jobs are the parallelism. Serial execution inside a
+      # job avoids Windows installed-launcher contention. Pytest reports privilege skips.
+      - run: uv run --python ${{ matrix.platform.python }} python scripts/test_tiers.py shard ${{ matrix.shard }}

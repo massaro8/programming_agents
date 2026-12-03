@@ -43,6 +43,8 @@ fresh() { # [stub]
   cp -R "$infra_root/stacks/bootstrap" "$target/stacks/"
   printf '%s\n' 'sandbox sandbox SANDBOX_ACCOUNT eu-west-1 SANDBOX_DEPLOYMENT_ROLE SANDBOX_EXECUTION_ROLE example' >>"$target/deployment/environments.conf"
   template=$target/stacks/bootstrap/deployment-identities.yaml
+  # Projects generated with --bitbucket-workspace already carry a slug: start every case unconfigured.
+  sed -i -E 's#(api\.bitbucket\.org/2\.0/workspaces/)[^/]+(/pipelines-config)#\1REPLACE_WITH_WORKSPACE\2#g' "$template"
   if [[ ${1:-} == stub ]]; then
     printf '%s\n' 'import os, sys' \
       'with open(os.environ["MOCK_LOG_NATIVE"], "a", encoding="utf-8") as log:' \
@@ -58,8 +60,8 @@ escalate() { "$yaml_python" "$here/escalate.py" "$template" "$1"; }
 run() {
   (cd "$work/repo" && env PATH="$work/bin:$tool_path$PATH" PYTHON="$yaml_python" MOCK_LOG="$work/log"     MOCK_LOG_NATIVE="$(native "$work/log")" \
     SANDBOX_ACCOUNT=123456789012 \
-    BOOTSTRAP_OIDC_PROVIDER_ARN=arn:aws:iam::123456789012:oidc-provider/oidc.example.org \
-    BOOTSTRAP_OIDC_AUDIENCE=example-audience BOOTSTRAP_OIDC_SUBJECT='{repository}:{environment}:*' \
+    BOOTSTRAP_OIDC_PROVIDER_ARN=arn:aws:iam::123456789012:oidc-provider/api.bitbucket.org/2.0/workspaces/example-workspace/pipelines-config/identity/oidc \
+    BOOTSTRAP_OIDC_AUDIENCE='ari:cloud:bitbucket::workspace/33333333-3333-3333-3333-333333333333' BOOTSTRAP_OIDC_SUBJECT='{11111111-1111-1111-1111-111111111111}:{22222222-2222-2222-2222-222222222222}:*' \
     "$@" bash scripts/bootstrap.sh "${args[@]}") >"$work/out" 2>&1
 }
 expect() { # name expected-exit [VAR=value...]
@@ -73,7 +75,7 @@ expect() { # name expected-exit [VAR=value...]
   fi
 }
 check() { if eval "$2"; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL $1"; cat "$work/out"; fi; }
-no_writes() { check "$1: no AWS write" "! grep -Eq 'create-change-set|execute-change-set|update-termination-protection' '$work/log'"; }
+no_writes() { check "$1: no AWS write" "! grep -Eq 'create-change-set|execute-change-set|update-termination-protection|create-open-id-connect-provider|add-client-id' '$work/log'"; }
 no_aws() { check "$1: AWS not contacted" "! grep -Ev '^PREFLIGHT' '$work/log' | grep -q ."; }
 # Line number of the first log entry matching a pattern (0 when absent).
 at() { grep -n -m1 -E "$1" "$work/log" | cut -d: -f1 || true; }
@@ -109,8 +111,33 @@ fresh stub; configure; args=(plan sandbox --authorize-plan); expect 'provider in
 fresh stub; configure; args=(plan sandbox --authorize-plan); expect 'missing OIDC subject' 1 BOOTSTRAP_OIDC_SUBJECT=; no_aws 'subject'
 fresh stub; configure; args=(plan sandbox --authorize-plan); expect 'wildcard subject variable' 1 'BOOTSTRAP_OIDC_SUBJECT=*'; no_aws 'subject variable'
 fresh stub; configure; args=(plan unknown --authorize-plan); expect 'unconfigured environment' 1; no_aws 'environment'
+fresh stub; configure; args=(plan sandbox --authorize-plan); expect 'repository-wide subject (any environment or step)' 1 'BOOTSTRAP_OIDC_SUBJECT={11111111-1111-1111-1111-111111111111}:*'; no_aws 'repository-wide subject'
+fresh stub; configure; args=(plan sandbox --authorize-plan); expect 'subject wildcard inside the repository UUID' 1 'BOOTSTRAP_OIDC_SUBJECT={11111111-1111-1111-1111-111111111111}*:{22222222-2222-2222-2222-222222222222}:*'; no_aws 'prefix subject'
+fresh stub; configure; args=(plan sandbox --authorize-plan); expect 'audience of another provider' 1 BOOTSTRAP_OIDC_AUDIENCE=sts.amazonaws.com; no_aws 'audience'
+fresh stub; configure; printf '%s\n' 'sandbox-eu sandbox-eu SANDBOX_ACCOUNT eu-west-1 R E example' >>"$target/deployment/environments.conf"; args=(plan sandbox --authorize-plan); expect 'overlapping environment stack prefixes' 1; no_aws 'overlap'
 fresh stub; configure; args=(plan sandbox --authorize-plan); expect 'access denied is not absence' 1 MOCK_DENIED=1; no_writes 'denied'
 fresh stub; configure; args=(plan sandbox --authorize-plan); expect 'unhealthy bootstrap stack' 1 MOCK_STATUS=UPDATE_ROLLBACK_FAILED; no_writes 'unhealthy'
+
+# Setup planning (read only) and idempotent provider creation (RT-OIDC-STATUS/PROVIDER).
+fresh stub; configure; args=(provider sandbox --authorize-create); expect 'missing provider: create' 0 MOCK_PROVIDERS=''
+check 'missing provider is created once' "[[ \$(grep -c create-open-id-connect-provider '$work/log') == 1 ]]"
+fresh stub; configure; args=(provider sandbox --authorize-create); expect 'existing provider reused' 0 'MOCK_PROVIDERS=arn:aws:iam::123456789012:oidc-provider/api.bitbucket.org/2.0/workspaces/example-workspace/pipelines-config/identity/oidc' 'MOCK_CLIENT_IDS=ari:cloud:bitbucket::workspace/33333333-3333-3333-3333-333333333333'; no_writes 'existing provider'
+fresh stub; configure; args=(provider sandbox --authorize-create); expect 'existing provider without this audience is not modified' 1 'MOCK_PROVIDERS=arn:aws:iam::123456789012:oidc-provider/api.bitbucket.org/2.0/workspaces/example-workspace/pipelines-config/identity/oidc' MOCK_CLIENT_IDS=sts.amazonaws.com; no_writes 'foreign audience'
+fresh stub; args=(provider sandbox --authorize-create); expect 'provider needs the workspace' 1; no_writes 'placeholder provider'
+fresh stub; configure; args=(provider sandbox --authorize-create); expect 'provider in an unexpected account' 1 MOCK_ACCOUNT=210987654321; no_writes 'provider account'
+fresh stub; configure; args=(status sandbox); expect 'status on an empty account' 0 MOCK_PROVIDERS=''; no_writes 'status empty'
+check 'status proposes provider creation' "grep -q 'CREATE.*provider sandbox --authorize-create' '$work/out'"
+check 'status proposes the bootstrap plan' "grep -q 'CREATE.*plan sandbox --authorize-plan' '$work/out'"
+fresh stub; configure; args=(status sandbox); expect 'status on a configured account' 0 'MOCK_PROVIDERS=arn:aws:iam::123456789012:oidc-provider/api.bitbucket.org/2.0/workspaces/example-workspace/pipelines-config/identity/oidc' MOCK_STATUS=UPDATE_COMPLETE; no_writes 'status configured'
+check 'status reuses the existing provider' "grep -q 'OK.*provider exists' '$work/out'"
+check 'status reports account Block Public Access' "grep -q 'OK.*Block Public Access' '$work/out'"
+check 'status never proposes recreating existing parts' "! grep -Eq 'CREATE' '$work/out'"
+fresh stub; configure; printf '%s\n' 'main prod PROD_ACCOUNT eu-west-1 PROD_DEPLOYMENT_ROLE PROD_EXECUTION_ROLE example' >>"$target/deployment/environments.conf"
+args=(status sandbox); expect 'status with several environments' 0 MOCK_PROVIDERS=''; no_writes 'status several environments'
+check 'status names the selected environment variables' "grep -q 'SANDBOX_DEPLOYMENT_ROLE' '$work/out' && ! grep -q PROD_ '$work/out'"
+fresh stub; args=(status sandbox); expect 'status reports the workspace placeholder' 0; no_writes 'status placeholder'
+check 'status names the placeholder' "grep -q 'MANUAL.*REPLACE_WITH_WORKSPACE' '$work/out'"
+fresh stub; configure; args=(plan sandbox --authorize-plan); expect 'provider ARN of another issuer' 1 BOOTSTRAP_OIDC_PROVIDER_ARN=arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com; no_aws 'issuer mismatch'
 
 # Apply re-checks the plan: label, stored template and parameters, preflight, no destructive change.
 fresh stub; configure; args=(apply sandbox "$arn" --authorize-execution "$arn"); expect 'change set from another plan rejected' 1 MOCK_DESCRIPTION='repository-bootstrap sha256=0'; no_writes 'fingerprint'
@@ -118,8 +145,8 @@ fresh stub; configure; args=(plan sandbox --authorize-plan); expect 'plan before
 : >"$work/log"
 printf 'Resources: {}\n' >"$work/other.yaml"
 args=(apply sandbox "$arn" --authorize-execution "$arn"); expect 'matching label but different planned template' 1 MOCK_TEMPLATE_BODY="$work/other.yaml"; no_writes 'forged template'
-args=(apply sandbox "$arn" --authorize-execution "$arn"); expect 'matching label but different planned parameters' 1 'MOCK_PLANNED_PARAMETERS=EnvironmentName\tsandbox\nNamespace\texample\nOidcAudience\tattacker\nOidcProviderArn\tarn:aws:iam::123456789012:oidc-provider/oidc.example.org\nOidcSubject\t{repository}:{environment}:*'; no_writes 'forged parameters'
-args=(apply sandbox "$arn" --authorize-execution "$arn"); expect 'parameters changed after plan' 1 BOOTSTRAP_OIDC_AUDIENCE=other-audience; no_writes 'parameters changed'
+args=(apply sandbox "$arn" --authorize-execution "$arn"); expect 'matching label but different planned parameters' 1 'MOCK_PLANNED_PARAMETERS=EnvironmentName\tsandbox\nNamespace\texample\nOidcAudience\tari:cloud:bitbucket::workspace/44444444-4444-4444-4444-444444444444\nOidcProviderArn\tarn:aws:iam::123456789012:oidc-provider/api.bitbucket.org/2.0/workspaces/example-workspace/pipelines-config/identity/oidc\nOidcSubject\t{11111111-1111-1111-1111-111111111111}:{22222222-2222-2222-2222-222222222222}:*\nWorkloadServicePrincipals\tec2.amazonaws.com'; no_writes 'forged parameters'
+args=(apply sandbox "$arn" --authorize-execution "$arn"); expect 'parameters changed after plan' 1 'BOOTSTRAP_OIDC_AUDIENCE=ari:cloud:bitbucket::workspace/44444444-4444-4444-4444-444444444444'; no_writes 'parameters changed'
 args=(apply sandbox "$arn" --authorize-execution "$arn"); expect 'failing preflight stops apply' 1 MOCK_PREFLIGHT_EXIT=1; no_writes 'apply preflight'
 escalate changed-output
 args=(apply sandbox "$arn" --authorize-execution "$arn"); expect 'template changed after plan' 1; no_writes 'template changed'

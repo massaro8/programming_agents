@@ -31,7 +31,7 @@ case "$service/$operation" in
     if [[ $query == *RoleARN* ]]; then printf "%s\n" "${MOCK_EXECUTION_ROLE:-arn:aws:iam::123456789012:role/execute}"; exit 0; fi
     if [[ $query == *Outputs* ]]; then printf '%b\n' "${MOCK_OUTPUTS:-NetworkId\tvpc-example}"
     else printf '%s\r\n' "${MOCK_STATUS:-UPDATE_COMPLETE}"; fi ;;
-  cloudformation/create-change-set) printf '%s\n' "$stack" >"${MOCK_LOG}.stack"; printf '%s\n' 'arn:aws:cloudformation:eu-west-1:123456789012:changeSet/review/unique' ;;
+  cloudformation/create-change-set) printf '%s\n' "$stack" >"${MOCK_LOG}.stack"; printf '%s\n' "$PWD/$template" >"${MOCK_LOG}.template"; printf '%s\n' 'arn:aws:cloudformation:eu-west-1:123456789012:changeSet/review/unique' ;;
   cloudformation/describe-change-set)
     case $query in
       Status) printf '%s\n' "${MOCK_CHANGE_STATUS:-CREATE_COMPLETE}" ;;
@@ -42,6 +42,9 @@ case "$service/$operation" in
       length*) if [[ -n ${MOCK_CHANGESET_JSON:-} ]]; then changeset_json_query; else printf '%s\n' "${MOCK_UNSUPPORTED:-0}"; fi ;;
       *) if [[ -n ${MOCK_CHANGESET_JSON:-} ]]; then changeset_json_query; else printf '%b\n' "${MOCK_CHANGES:-Modify\tArtifacts\tAWS::S3::Bucket\tFalse}"; fi ;;
     esac ;;
+  cloudformation/get-template)
+    # The planned template body of a change set; defaults to the bundled example template.
+    if [[ -n ${MOCK_PLANNED_TEMPLATE:-} ]]; then printf '%s\n' "$MOCK_PLANNED_TEMPLATE"; elif [[ -f ${MOCK_LOG}.template ]]; then sed 's/$/\r/' "$(cat "${MOCK_LOG}.template")"; else printf '%s\r\n' 'Resources: {}'; fi ;;
   cloudformation/execute-change-set) [[ ${MOCK_EXECUTION_FAILURE:-0} == 0 ]] ;;
   *) echo "Unexpected fake AWS operation: $service/$operation" >&2; exit 99 ;;
 esac

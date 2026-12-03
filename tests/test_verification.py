@@ -6,6 +6,8 @@ import pytest
 
 from agentready.verification import VerificationError, record, validate
 
+pytestmark = pytest.mark.security
+
 
 def test_optional_version_probe_timeout_does_not_invalidate_receipt(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

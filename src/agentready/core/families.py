@@ -51,9 +51,14 @@ def component_path(path: str) -> str | None:
         "scripts/infrastructure_tools.py",
         "scripts/environment_contracts.py",
         "scripts/aws_inspection.py",
+        "scripts/setup_status.py",
         "docs/infrastructure/environments.json",
         "docs/infrastructure/parameters.json",
         "docs/infrastructure/ENGINEERING.md",
+        "docs/infrastructure/AWS_SETUP.md",
+        "docs/infrastructure/OIDC_BITBUCKET.md",
+        "docs/infrastructure/TROUBLESHOOTING.md",
+        "docs/START_HERE.md",
         "bitbucket-pipelines.yml",
     ):
         return path

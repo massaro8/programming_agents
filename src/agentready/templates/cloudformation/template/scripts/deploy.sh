@@ -6,6 +6,28 @@ cd -- "$repo"
 source scripts/cfn_lib.sh
 [[ ! -d infrastructure ]] || cd infrastructure
 load_catalog
+
+# Direct runs cannot skip validation: planning and executing require the receipt that the last stage of
+# `python scripts/project.py check` writes after cfn-lint, Guard, template checks, fixtures and engine tests
+# passed, and every deployment input must still have the validated bytes. There is no override variable;
+# a hand-written receipt is a deliberate bypass (see docs/infrastructure/ENGINEERING.md).
+verify_receipt() {
+  local receipt="$repo/.validation/deploy-receipt.sha256" line path prefix=''
+  [[ $PWD == "$repo" ]] || prefix='infrastructure/'
+  [[ -f $receipt && ! -L $receipt ]] || die 'Missing validation receipt: run python scripts/project.py check first (in CI the validation step passes it as an artifact); nothing was sent to AWS'
+  declare -A listed=()
+  while IFS= read -r line || [[ -n $line ]]; do
+    # Two spaces (text mode) or space-asterisk (binary mode, as some sha256sum builds write).
+    [[ $line =~ ^[0-9a-f]{64}\ [\ *]([A-Za-z0-9_./-]+)$ ]] || die 'Malformed validation receipt'
+    path=${BASH_REMATCH[1]}
+    [[ $path != /* && $path != *..* ]] || die 'Unsafe validation receipt path'
+    listed[$path]=1
+  done <"$receipt"
+  for path in stacks/catalog.conf deployment/environments.conf "${cat_template[@]}"; do
+    [[ -n ${listed[$prefix$path]+x} ]] || die "Validation receipt does not cover $prefix$path; validate again"
+  done
+  (cd -- "$repo" && sha256sum --check --strict --quiet -- "$receipt" >/dev/null 2>&1) || die 'Deployment inputs changed after validation (receipt mismatch); validate again; nothing was sent to AWS'
+}
 # Pipeline aliases select only versioned enabled stacks; selection errors precede AWS calls.
 if (($# == 0)) || [[ ${1:-} == --manual ]]; then
   batch_mode=auto
@@ -18,6 +40,7 @@ if (($# == 0)) || [[ ${1:-} == --manual ]]; then
   fi
   environment=${BITBUCKET_DEPLOYMENT_ENVIRONMENT:-}
   [[ $environment =~ ^[a-z][a-z0-9-]*$ ]] || die 'Deployment disabled by default: explicit deployment environment required'
+  verify_receipt
   declare -A selected=()
   if [[ $batch_mode == manual ]]; then
     for sid in "${requested[@]}"; do
@@ -69,14 +92,24 @@ case $mode in
   auth|inspect) (($# == 2)) || die 'Usage: deploy.sh inspect <environment>' ;;
   plan) (($# == 4)) && [[ $4 == --authorize-plan ]] || die 'Usage: deploy.sh plan <environment> <stack-id> --authorize-plan (AWS write)' ;;
   execute|execute-additions) (($# == 5)) && [[ $4 == --authorize-execution && $5 == "$3" ]] || die 'Usage: deploy.sh execute <environment> <change-set-arn> --authorize-execution <same-arn>' ;;
+  -h|--help|help)
+    printf '%s\n' 'Usage (CI deployment engine; pipelines call it, operators rarely do):' \
+      '  bash scripts/deploy.sh catalog                 offline catalog validation' \
+      '  bash scripts/deploy.sh                         pipeline alias: validate, plan, execute add-only' \
+      '  bash scripts/deploy.sh --manual <ids>          pipeline alias for manual stacks' \
+      '  bash scripts/deploy.sh --auth-only             OIDC login test (test-<env>-oidc)' \
+      '  bash scripts/deploy.sh inspect|preflight|plan|execute <env> ...   see docs/infrastructure/ENGINEERING.md' \
+      'Every AWS mode needs the Bitbucket OIDC step environment; see docs/START_HERE.md.'
+    exit 0 ;;
   *) die 'Deployment disabled by default. Commands: catalog, inspect, preflight, plan, execute; see ENGINEERING.md' ;;
 esac
 [[ $environment =~ ^[a-z][a-z0-9-]*$ ]] || die 'Explicit environment required'
+[[ $mode == auth || $mode == inspect ]] || verify_receipt
 safe_file deployment/environments.conf
 # branch environment account-variable region role-variable execution-role-variable namespace
 found=0
-line_no=0
 declare -A branches=() env_names=()
+prefixes=()
 while IFS= read -r line || [[ -n $line ]]; do
   line=${line%$'\r'}
   [[ $line =~ ^[[:space:]]*(#|$) ]] && continue
@@ -85,6 +118,7 @@ while IFS= read -r line || [[ -n $line ]]; do
   [[ $branch =~ ^[A-Za-z0-9][A-Za-z0-9/_.-]*$ && $env =~ ^[a-z][a-z0-9-]*$ && $prefix =~ ^[a-z][a-z0-9-]*$ && ${#prefix} -le 24 ]] || die 'Invalid branch/environment/namespace'
   [[ -z ${branches[$branch]+x} && -z ${env_names[$env]+x} ]] || die 'Duplicate branch/environment configuration'
   branches[$branch]=1 env_names[$env]=1
+  prefixes+=("$prefix-$env-")
   for ref in "$account_ref" "$role_ref" "$execution_ref"; do
     [[ $ref =~ ^[A-Z][A-Z0-9_]*$ ]] || die 'Invalid deployment variable reference'
   done
@@ -95,6 +129,12 @@ while IFS= read -r line || [[ -n $line ]]; do
     found=1
   fi
 done <deployment/environments.conf
+# IAM and stack patterns are <namespace>-<environment>-*: one environment's prefix must never cover another's.
+for a in "${prefixes[@]}"; do
+  for b in "${prefixes[@]}"; do
+    [[ $a == "$b" || $b != "$a"* ]] || die "Environments with overlapping stack prefixes: ${a%-} and ${b%-} (rename one)"
+  done
+done
 ((found)) || die 'Deployment workflow is unconfigured for this environment'
 for envs in "${cat_envs[@]}"; do
   [[ $envs != - ]] || continue
@@ -116,16 +156,38 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 umask 077
 printf '%s' "$BITBUCKET_STEP_OIDC_TOKEN" >"$work/token"
+# Seconds until the step token expires (exp claim of its JWT payload); empty when unreadable.
+# AWS credentials come from AssumeRoleWithWebIdentity with this token. The CLI may reuse a cached
+# STS session, but every new session needs a still-valid token, so the token bounds the step once
+# the cached session ends. Only this number is ever logged, never the token.
+token_remaining() {
+  local payload exp
+  payload=$(cut -d. -f2 <"$work/token" | tr '_-' '/+')
+  case $((${#payload} % 4)) in 2) payload+='==' ;; 3) payload+='=' ;; esac
+  exp=$(printf '%s' "$payload" | base64 -d 2>/dev/null | grep -oE '"exp"[[:space:]]*:[[:space:]]*[0-9]+' | grep -oE '[0-9]+$' | head -n 1) || true
+  [[ $exp =~ ^[0-9]{1,12}$ ]] || return 0
+  printf '%s' $((10#$exp - $(date +%s)))
+}
+session_name="deploy-$environment-${BITBUCKET_BUILD_NUMBER:-0}"
+session_name=${session_name//[^A-Za-z0-9=,.@_-]/_}
+session_name=${session_name:0:64}
 # Isolate shared credentials/config and alternate endpoint settings.
-export AWS_CONFIG_FILE="$(native_path "$work/config")" AWS_SHARED_CREDENTIALS_FILE="$(native_path "$work/credentials")"
-export AWS_ROLE_ARN="$role" AWS_WEB_IDENTITY_TOKEN_FILE="$(native_path "$work/token")" AWS_ROLE_SESSION_NAME=repository-reviewed
+AWS_CONFIG_FILE=$(native_path "$work/config")
+AWS_SHARED_CREDENTIALS_FILE=$(native_path "$work/credentials")
+AWS_WEB_IDENTITY_TOKEN_FILE=$(native_path "$work/token")
+export AWS_CONFIG_FILE AWS_SHARED_CREDENTIALS_FILE AWS_WEB_IDENTITY_TOKEN_FILE
+export AWS_ROLE_ARN="$role" AWS_ROLE_SESSION_NAME="$session_name"
 export AWS_EC2_METADATA_DISABLED=true AWS_PAGER='' AWS_DEFAULT_REGION="$expected_region" AWS_IGNORE_CONFIGURED_ENDPOINT_URLS=true
 unset AWS_ENDPOINT_URL AWS_ENDPOINT_URL_STS AWS_ENDPOINT_URL_CLOUDFORMATION
 identity=$(aws sts get-caller-identity --query '[Account,Arn]' --output text) || die 'OIDC authentication failed'
 read -r actual_account actual_arn <<<"$identity"
 role_name=${role##*/}
 [[ $actual_account == "$account" && $actual_arn == "arn:$partition:sts::$account:assumed-role/$role_name/"* ]] || die 'Unexpected assumed account/role identity'
-if [[ $mode == auth ]]; then log "OIDC identity verified; nothing deployed"; exit 0; fi
+if [[ $mode == auth ]]; then
+  remaining=$(token_remaining)
+  log "OIDC identity verified; token lifetime left: ${remaining:-unknown} s; nothing deployed"
+  exit 0
+fi
 if [[ $mode == inspect ]]; then
   for sid in "${cat_id[@]}"; do
     status=$(stack_status "$namespace-$environment-$sid") || exit 1
@@ -195,9 +257,12 @@ arn=$3
 stack=$(aws cloudformation describe-change-set --change-set-name "$arn" --query StackName --output text) || die 'Cannot identify change-set stack'
 selected=0
 for i in "${!cat_id[@]}"; do
-  if [[ $stack == "$namespace-$environment-${cat_id[i]}" && ,${cat_envs[i]}, == *",$environment,"* ]]; then selected=1; fi
+  if [[ $stack == "$namespace-$environment-${cat_id[i]}" && ,${cat_envs[i]}, == *",$environment,"* ]]; then selected=1 planned_template=${cat_template[i]}; fi
 done
 ((selected)) || die 'Change-set stack is not enabled in catalog'
+# The change set must contain the validated catalog template, not only target a catalog stack.
+planned_body=$(aws cloudformation get-template --change-set-name "$arn" --template-stage Original --query TemplateBody --output text) || die 'Cannot read the planned template'
+[[ $planned_body == "$(tr -d '\r' <"$planned_template")" ]] || die 'Change-set template differs from the validated catalog template; plan again'
 state=$(aws cloudformation describe-change-set --change-set-name "$arn" --query '[Status,ExecutionStatus]' --output text) || die 'Cannot inspect change-set execution contract'
 [[ $state == $'CREATE_COMPLETE\tAVAILABLE' ]] || die 'Change set unavailable'
 actual_execution_role=$(aws cloudformation describe-stacks --stack-name "$stack" --query 'Stacks[0].RoleARN' --output text) || die 'Cannot inspect stack ExecutionRole'
@@ -205,10 +270,16 @@ actual_execution_role=$(aws cloudformation describe-stacks --stack-name "$stack"
 restriction=reviewed
 [[ $mode != execute-additions ]] || restriction=add-only
 inspect_change_set "$arn" "$restriction"
+remaining=$(token_remaining)
+[[ -z $remaining || $remaining -ge 120 ]] || die "OIDC token expires in ${remaining}s; rerun the step before executing"
 aws cloudformation execute-change-set --change-set-name "$arn" --no-disable-rollback >/dev/null || die 'Change-set execution failed'
 deadline=$((SECONDS+3600))
 while :; do
-  status=$(stack_status "$stack") || exit 1
+  if ! status=$(stack_status "$stack"); then
+    remaining=$(token_remaining)
+    [[ -z $remaining || $remaining -gt 0 ]] || die "AWS call failed after the OIDC token expired while $stack was executing (credentials cannot be renewed); the operation continues in AWS: run the inspect pipeline before any retry"
+    exit 1
+  fi
   case $status in
     CREATE_COMPLETE|UPDATE_COMPLETE|IMPORT_COMPLETE)
       execution=$(aws cloudformation describe-change-set --change-set-name "$arn" --query ExecutionStatus --output text) || die "Cannot inspect execution result"

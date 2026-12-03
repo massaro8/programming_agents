@@ -1,0 +1,35 @@
+# smoke.sh run on the working tree of 2026-11-18 (Windows 11, Git Bash, cfn-guard 3.2.1, offline).
+# Lines of an earlier, stopped run that kept writing to the same report were removed.
+PASS init
+PASS first-run summary points to START_HERE
+PASS structure: Bitbucket files present, no GitHub workflow
+PASS OIDC issuer filled from --bitbucket-workspace
+PASS deploy image pinned by digest
+PASS doctor healthy
+== full local validation (project.py check: lint, Guard, fixtures, engine, bootstrap, pipeline, references, receipt)
+  project.py check took 487 s
+PASS project.py check
+PASS validation receipt written
+== negative cases (each on a disposable copy, specific checker)
+PASS unauthorised IAM role (no boundary) rejected by Guard
+PASS n2 mutation: OIDC subject pattern ^.*$
+PASS over-permissive OIDC subject rejected (TPL-04)
+PASS n3 mutation: receipt artifact removed
+PASS pipeline without receipt artifact rejected (CI-08)
+PASS n4 mutation: deploy image digest removed
+PASS deploy image without digest rejected (CI-03)
+FAIL broken documentation reference rejected (exit 1)
+PASS direct deploy after an edit refused (receipt mismatch), nothing sent to AWS
+PASS catalog entry with a missing template rejected
+== detach
+PASS detach
+PASS detach keeps scripts, pipeline and instructions; removes .agentready
+PASS detached project: pipeline, reference and template checks pass
+== done
+failures: 1
+
+# Follow-up: the one FAIL was a real gap. docs/START_HERE.md was outside the reference checker's scope.
+# Fixed in src/agentready/doctor/references.py (scope + regression in tests/test_references.py). Rechecked on the same copies:
+#   n5 (broken link in START_HERE): reference_check exit 1, 'docs/START_HERE.md:214: missing-link: infrastructure/NOT_THERE.md'
+#   bb (fresh project): reference_check exit 0
+# The project in this run was generated before the review fixes to bootstrap.guard/deploy.sh; those were re-verified separately (00_FINAL_CLOSURE_REPORT.md, tests section).

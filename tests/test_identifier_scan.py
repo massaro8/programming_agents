@@ -9,6 +9,8 @@ import pytest
 import agentready
 from agentready.identifier_scan import main, scan_project, scan_text
 
+pytestmark = pytest.mark.security
+
 ACCOUNT = "".join(["5", "3", "8", "2", "9", "4", "7", "1", "6", "0", "3", "8"])
 KEY = "AKIA" + "QWERTYUIOPASDFGH"
 SECRET = ("aB3" * 14)[:40]

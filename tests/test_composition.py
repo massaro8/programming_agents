@@ -5,9 +5,12 @@ import subprocess
 import sys
 import tomllib
 
+import pytest
+
 from agentready.render.generator import generate_project
 
 
+@pytest.mark.slow
 def test_composed_project(tmp_path):
     root = tmp_path / "hybrid"
     generate_project(root, components=["cloudformation"])

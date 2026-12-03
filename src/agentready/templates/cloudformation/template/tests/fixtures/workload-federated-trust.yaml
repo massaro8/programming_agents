@@ -1,0 +1,35 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Bounded catalog role trusting a parameter-supplied identity provider (review F1).
+Metadata:
+  TestExpectation:
+    RuleSet: workload
+    Rules: [workload_no_federated_trust]
+    Ids: [WRK-06]
+Parameters:
+  ProviderArn:
+    Type: String
+    AllowedPattern: '^arn:aws[a-z-]*:iam::[0-9]{12}:oidc-provider/.+$'
+  Audience:
+    Type: String
+    AllowedPattern: '^[a-z0-9:/{}-]+$'
+  Subject:
+    Type: String
+    AllowedPattern: '^\{[0-9a-fA-F-]{36}\}:\{[0-9a-fA-F-]{36}\}:\*$'
+Resources:
+  Backdoor:
+    Type: AWS::IAM::Role
+    Properties:
+      Path: !Sub '/example/${AWS::Region}/workload/'
+      PermissionsBoundary: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/example/example-workload-boundary'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Ref ProviderArn
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                api.bitbucket.org/2.0/workspaces/example/pipelines-config/identity/oidc:aud: !Ref Audience
+              StringLike:
+                api.bitbucket.org/2.0/workspaces/example/pipelines-config/identity/oidc:sub: !Ref Subject

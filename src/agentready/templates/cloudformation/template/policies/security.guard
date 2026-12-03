@@ -11,12 +11,37 @@ rule bucket_controls when %buckets !empty {
     UpdateReplacePolicy == 'Retain'
   }
 }
-let groups = Resources.*[ Type == 'AWS::EC2::SecurityGroup' ]
+# Only groups that declare inline ingress are checked: a group whose rules are separate
+# AWS::EC2::SecurityGroupIngress resources is governed by scoped_ingress_resources (NET-01).
+let groups = Resources.*[ Type == 'AWS::EC2::SecurityGroup' Properties.SecurityGroupIngress exists ]
 rule scoped_ingress when %groups !empty {
   %groups.Properties.SecurityGroupIngress[*] {
     CidrIp != '0.0.0.0/0'
     CidrIpv6 != '::/0' OR CidrIpv6 !exists
   }
+}
+
+# NET-01: standalone ingress resources follow the same rule as inline ingress.
+let ingress_rules = Resources.*[ Type == 'AWS::EC2::SecurityGroupIngress' ]
+rule scoped_ingress_resources when %ingress_rules !empty {
+  %ingress_rules.Properties {
+    CidrIp != '0.0.0.0/0' <<NET-01 standalone ingress open to 0.0.0.0/0>>
+    CidrIpv6 != '::/0' OR CidrIpv6 !exists <<NET-01 standalone ingress open to ::/0>>
+  }
+}
+
+# IMD-01: launch templates require IMDSv2 (session tokens) so instance credentials are not
+# reachable through simple SSRF. Instances should take their metadata settings from one.
+let launch_templates = Resources.*[ Type == 'AWS::EC2::LaunchTemplate' ]
+rule ec2_imdsv2_required when %launch_templates !empty {
+  %launch_templates.Properties.LaunchTemplateData.MetadataOptions.HttpTokens == 'required' <<IMD-01 launch template must set MetadataOptions.HttpTokens required (IMDSv2)>>
+}
+
+# KMS-01: symmetric customer managed keys rotate automatically.
+let kms_symmetric_keys = Resources.*[ Type == 'AWS::KMS::Key'
+  Properties.KeySpec !exists or Properties.KeySpec == 'SYMMETRIC_DEFAULT' ]
+rule kms_key_rotation when %kms_symmetric_keys !empty {
+  %kms_symmetric_keys.Properties.EnableKeyRotation == true <<KMS-01 symmetric KMS key must enable automatic rotation>>
 }
 
 # Template-level TLS deny baseline; per-bucket association needs explicit review.

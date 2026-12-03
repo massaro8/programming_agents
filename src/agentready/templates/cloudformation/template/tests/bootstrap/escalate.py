@@ -5,10 +5,10 @@ import sys
 VARIANTS = {
     # Administrator access for the CloudFormation execution role (audit GAP-028).
     "admin-execution-role": (
-        "              - Sid: ProjectBuckets\n                Effect: Allow\n",
+        "              - Sid: CreateProjectBuckets\n                Effect: Allow\n",
         "              - Sid: Everything\n                Effect: Allow\n"
         "                Action: '*'\n                Resource: '*'\n"
-        "              - Sid: ProjectBuckets\n                Effect: Allow\n",
+        "              - Sid: CreateProjectBuckets\n                Effect: Allow\n",
     ),
     # Workload roles creatable without the permissions boundary.
     "unbounded-workload-roles": (

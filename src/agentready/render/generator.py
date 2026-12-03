@@ -16,6 +16,8 @@ from agentready import __version__
 from agentready.core.families import component_path, get_contract
 from agentready.core.ownership import ArtifactOwnership, OwnershipClass
 from agentready.core.project import Project, ProjectPath
+from agentready.render import ci_provider
+from agentready.render.options import InitOptions, OptionsError
 
 _NAME_RE = re.compile(r"[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*\Z")
 
@@ -35,6 +37,23 @@ def _validate_name(name: str) -> str:
     return package
 
 
+def preflight(target: Path, *, into_existing: bool = False) -> None:
+    """Check the target name and directory before any question is asked (writes nothing).
+
+    The same rules apply again in ``generate_project``; this only lets the guided flow fail
+    before the user answers questions that could not be used.
+    """
+    absolute = target if target.is_absolute() else Path.cwd() / target
+    _validate_name(absolute.name)
+    if absolute.exists() and not absolute.is_dir():
+        raise GeneratorError("target must be a directory")
+    if not into_existing and absolute.is_dir() and any(absolute.iterdir()):
+        raise GeneratorError(
+            "target directory must be empty (choose a new directory, or --into-existing "
+            "for a Git repository that contains only supported bootstrap files)"
+        )
+
+
 def generate_project(
     target: Path,
     profile: str | None = None,
@@ -42,6 +61,7 @@ def generate_project(
     family: str = "python",
     components: tuple[str, ...] | list[str] = (),
     into_existing: bool = False,
+    options: InitOptions | None = None,
 ) -> Project:
     """Generate an independent project from an explicit trusted bundled family."""
 
@@ -51,6 +71,17 @@ def generate_project(
     project = Project(absolute)
     name = project.path.name
     package = _validate_name(name)
+    infrastructure = family == "cloudformation" or bool(components)
+    if options is not None and not infrastructure:
+        raise GeneratorError(
+            "--ci, --bitbucket-workspace, --aws-region, --environments and --guided "
+            "require --family cloudformation or --with cloudformation"
+        )
+    if infrastructure:
+        try:
+            options = _checked(options or InitOptions(), name)
+        except OptionsError as exc:
+            raise GeneratorError(str(exc)) from exc
     if any(
         path.is_symlink() or path.is_junction() for path in (project.path, *project.path.parents)
     ):
@@ -66,22 +97,27 @@ def generate_project(
             initialize_existing(
                 project.path,
                 lambda staged: generate_project(
-                    staged, profile, family=family, components=components
+                    staged, profile, family=family, components=components, options=options
                 ),
             )
         except ExistingInitError as exc:
             raise GeneratorError(str(exc)) from exc
         return project
     if project.path.is_dir() and any(project.path.iterdir()):
-        raise GeneratorError("target directory must be empty")
+        raise GeneratorError(
+            "target directory must be empty (choose a new directory, or --into-existing "
+            "for a Git repository that contains only supported bootstrap files)"
+        )
     try:
         selected_profile = get_contract(family, profile, components=components)
     except ValueError as exc:
         raise GeneratorError(str(exc)) from exc
+    skipped = _skipped_files(options, hybrid=bool(components)) if options else frozenset()
     plan = tuple(
         ArtifactOwnership(ProjectPath(Path(path)), cls)
         for cls, paths in selected_profile.ownership_paths(package).items()
         for path in paths
+        if path not in skipped
     )
     ownership = {
         "project_owned": [
@@ -148,6 +184,10 @@ def generate_project(
                 'VERIFY_COMMAND = "python scripts/project.py check"',
             )
         data[f"{module}_source"] = source
+    if options is not None:
+        data.update(ci_provider.copier_data(options, name))
+        # Templates that cite infrastructure paths from the repository root (docs/START_HERE.md).
+        data["infrastructure_prefix"] = "infrastructure/" if components else ""
     with ExitStack() as stack:
         template = stack.enter_context(
             resources.as_file(resources.files(f"agentready.templates.{family}"))
@@ -170,7 +210,19 @@ def generate_project(
         (project.path / "scripts/skill_routes.py").write_text(
             str(data["skill_routes_source"]), encoding="utf-8"
         )
-        _render_component(project.path, data)
+        _render_component(project.path, data, skipped)
+    if options is not None:
+        for relative in skipped:
+            path = project.path / relative
+            path.unlink(missing_ok=True)
+            for parent in path.parents:
+                if parent == project.path or any(parent.iterdir()):
+                    break
+                parent.rmdir()
+        try:
+            _customize(project.path, options, name, hybrid=bool(components))
+        except ValueError as exc:
+            raise GeneratorError(f"project customization failed: {exc}") from exc
     if family == "cloudformation":
         from agentready.doctor.infrastructure import render_map
 
@@ -178,6 +230,50 @@ def generate_project(
             render_map(project.path), encoding="utf-8", newline="\n"
         )
     return project
+
+
+def _checked(options: InitOptions, project_name: str) -> InitOptions:
+    """Re-validate options (programmatic callers) against the final project name."""
+    from agentready.render.options import build_options
+
+    return build_options(
+        ci=options.ci,
+        workspace=options.bitbucket_workspace,
+        region=options.aws_region,
+        environments=",".join(
+            e.name if e.name == e.branch else f"{e.name}={e.branch}" for e in options.environments
+        )
+        or None,
+        project_name=project_name,
+    )
+
+
+def _skipped_files(options: InitOptions, *, hybrid: bool) -> frozenset[str]:
+    """Project-relative CI-provider files this choice does not render."""
+    names = ci_provider.excluded_files(options.ci, hybrid=hybrid)
+    if hybrid:
+        return frozenset(mapped for name in names if (mapped := component_path(name)))
+    return frozenset(names)
+
+
+def _customize(root: Path, options: InitOptions, name: str, *, hybrid: bool) -> None:
+    """Apply environment/workspace/CI choices and record them in the removable manifest."""
+    ci_provider.apply_options(root, options, name, prefix="infrastructure/" if hybrid else "")
+    manifest = root / ".agentready/manifest.toml"
+    manifest.write_text(
+        manifest.read_text(encoding="utf-8") + ci_provider.initialization_table(options),
+        encoding="utf-8",
+        newline="\n",
+    )
+    pipeline = root / "bitbucket-pipelines.yml"
+    if options.ci == "bitbucket" and options.environments_configured and pipeline.is_file():
+        pipeline.write_text(
+            ci_provider.customize_pipeline(
+                pipeline.read_text(encoding="utf-8"), options.environments
+            ),
+            encoding="utf-8",
+            newline="\n",
+        )
 
 
 _PIPELINE_INSTALL = "          - python -m pip install --no-cache-dir --disable-pip-version-check cfn-lint==1.57.2\n"  # noqa: E501
@@ -198,7 +294,9 @@ def _hybrid_validate_step(text: str) -> str:
     )
 
 
-def _render_component(root: Path, data: dict[str, object]) -> None:
+def _render_component(
+    root: Path, data: dict[str, object], skipped: frozenset[str] = frozenset()
+) -> None:
     """Render trusted component assets separately without overwriting base artifacts."""
     with (
         tempfile.TemporaryDirectory() as temporary,
@@ -220,7 +318,7 @@ def _render_component(root: Path, data: dict[str, object]) -> None:
                 continue
             relative = source.relative_to(component).as_posix()
             destination = component_path(relative)
-            if destination is None:
+            if destination is None or destination in skipped:
                 continue
             path = root / destination
             if path.exists():
@@ -242,12 +340,14 @@ def _render_component(root: Path, data: dict[str, object]) -> None:
                 ("templates/", "infrastructure/templates/"),
                 ("parameters/", "infrastructure/parameters/"),
                 ("policies/", "infrastructure/policies/"),
+                ("deployment/", "infrastructure/deployment/"),
             ):
                 if not relative.startswith(
                     ("tests/engine/", "tests/bootstrap/")
                 ) and relative not in (
                     "stacks/catalog.conf",
                     "docs/infrastructure/ENGINEERING.md",
+                    "docs/START_HERE.md",
                     "scripts/cfn_lib.sh",
                     "scripts/deploy.sh",
                     "scripts/validate.sh",
@@ -258,6 +358,7 @@ def _render_component(root: Path, data: dict[str, object]) -> None:
                     "scripts/pipeline_check.py",
                     "scripts/environment_contracts.py",
                     "scripts/aws_inspection.py",
+                    "scripts/setup_status.py",
                     "scripts/infrastructure_tools.py",
                 ):
                     text = text.replace(old, new)
@@ -270,7 +371,9 @@ def _render_component(root: Path, data: dict[str, object]) -> None:
             path.write_text(text, encoding="utf-8", newline="\n")
     workflow = root / ".github/workflows/ci.yml"
     ignore = root / ".gitignore"
-    ignore.write_text(ignore.read_text(encoding="utf-8") + ".tools/\n", encoding="utf-8")
+    ignore.write_text(
+        ignore.read_text(encoding="utf-8") + ".tools/\n.validation/\n", encoding="utf-8"
+    )
     infrastructure_ci = (
         resources.files("agentready.templates.cloudformation")
         .joinpath("template/.github/workflows/ci.yml")
@@ -282,7 +385,7 @@ def _render_component(root: Path, data: dict[str, object]) -> None:
     workflow.write_text(
         workflow.read_text(encoding="utf-8").replace(
             "      - run: uv sync",
-            "      - uses: actions/setup-python@v5\n"
+            "      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0\n"
             "        with:\n"
             "          python-version: '3.12'\n"
             "      - run: python -m pip install" + install + "      - run: uv sync",

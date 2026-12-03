@@ -1,0 +1,15 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Launch template that still allows IMDSv1.
+Metadata:
+  TestExpectation:
+    RuleSet: security
+    Rules: [ec2_imdsv2_required]
+    Ids: [IMD-01]
+Resources:
+  Template:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateData:
+        InstanceType: t3.micro
+        MetadataOptions:
+          HttpTokens: optional

@@ -9,6 +9,8 @@ import pytest
 
 from agentready.render.generator import generate_project
 
+pytestmark = pytest.mark.security
+
 FORBIDDEN = ("uv.lock", "ruff", "mypy", "standards/python.md", "uv run")
 # Core-shared modules with unavoidable generic mentions: verification.py's family-neutral tool
 # identity list (ruff/mypy are recognised executable names) and architecture_report.py's

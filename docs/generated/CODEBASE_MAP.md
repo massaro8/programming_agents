@@ -1,6 +1,6 @@
 # Codebase Map
 
-Structure fingerprint: `6a9ee2cc5079`
+Structure fingerprint: `80e2f63a0a60`
 
 Do not edit manually. Regenerate with `python scripts/generate_codebase_map.py`.
 
@@ -90,14 +90,46 @@ Do not edit manually. Regenerate with `python scripts/generate_codebase_map.py`.
 - `docs/adr/0004-deploy-only-bitbucket.md`
 - `docs/adr/0005-portable-architecture-reports.md`
 - `docs/adr/0006-validated-pipeline-and-guarded-iam-bootstrap.md`
+- `docs/adr/0007-guided-initialization-and-direct-deployment-guard.md`
 - `docs/agent/standards/official-documentation.md`
 - `docs/audits/ADVERSARIAL_STRESS_AUDIT.md`
+- `docs/audits/AR-CF-FINAL-003/00_FINAL_CLOSURE_REPORT.md`
+- `docs/audits/AR-CF-FINAL-003/01_TEST_OPTIMIZATION.md`
+- `docs/audits/AR-CF-FINAL-003/02_SECURITY_AND_AWS_READINESS.md`
+- `docs/audits/AR-CF-FINAL-003/03_IMPLEMENTATION_HANDOFF.md`
+- `docs/audits/AR-CF-FINAL-003/evidence/smoke.sh`
+- `docs/audits/AR-CF-FINAL-003/evidence/smoke_mutate.py`
+- `docs/audits/AR-CF-FINAL-003/evidence/smoke_report.txt`
+- `docs/audits/AR-CF-FINAL-003/sandbox/readonly_checks.sh`
+- `docs/audits/AR-CF-HARDEN-002/00_EXECUTIVE_SUMMARY.md`
+- `docs/audits/AR-CF-HARDEN-002/01_AWS_SECURITY_ASSESSMENT.md`
+- `docs/audits/AR-CF-HARDEN-002/02_AWS_COMPLIANCE_MATRIX.md`
+- `docs/audits/AR-CF-HARDEN-002/03_ARCHITECTURE_REVIEW.md`
+- `docs/audits/AR-CF-HARDEN-002/04_GUIDED_INITIALIZATION_DESIGN.md`
+- `docs/audits/AR-CF-HARDEN-002/05_OIDC_INTEGRATION_REPORT.md`
+- `docs/audits/AR-CF-HARDEN-002/06_DOCUMENTATION_IMPROVEMENTS.md`
+- `docs/audits/AR-CF-HARDEN-002/07_SECURITY_REGRESSION_RESULTS.md`
+- `docs/audits/AR-CF-HARDEN-002/08_GENERATED_PROJECT_TEST.md`
+- `docs/audits/AR-CF-HARDEN-002/09_INDEPENDENT_REVIEW.md`
+- `docs/audits/AR-CF-HARDEN-002/10_FINAL_HANDOFF.md`
+- `docs/audits/AR-CF-HARDEN-002/evidence/e2e_report.txt`
+- `docs/audits/AR-CF-HARDEN-002/evidence/e2e_scenarios.sh`
+- `docs/audits/AR-CF-KT-001/00_IMPLEMENTATION_SUMMARY.md`
 - `docs/audits/AR-CF-KT-001/01_KNOWLEDGE_TRANSFER_MATRIX.md`
 - `docs/audits/AR-CF-KT-001/02_ARCHITECTURE_DECISIONS.md`
 - `docs/audits/AR-CF-KT-001/03_SECURITY_HARDENING.md`
 - `docs/audits/AR-CF-KT-001/04_TEMPLATE_AND_PROFILE_CHANGES.md`
+- `docs/audits/AR-CF-KT-001/05_REGRESSION_RESULTS.md`
+- `docs/audits/AR-CF-KT-001/06_GENERATED_PROJECT_VALIDATION.md`
 - `docs/audits/AR-CF-KT-001/07_INDEPENDENT_REVIEW.md`
 - `docs/audits/AR-CF-KT-001/08_FINAL_HANDOFF.md`
+- `docs/audits/AR-CF-KT-001/evidence/generated_project_stress.sh`
+- `docs/audits/AR-CF-KT-001/evidence/stress_report.txt`
+- `docs/audits/AR-UX-004/00_UX_IMPROVEMENTS.md`
+- `docs/audits/AR-UX-004/01_INITIALIZATION_FLOW.md`
+- `docs/audits/AR-UX-004/02_DOCUMENTATION_ARCHITECTURE.md`
+- `docs/audits/AR-UX-004/03_USER_ACCEPTANCE_RESULTS.md`
+- `docs/audits/AR-UX-004/04_FINAL_HANDOFF.md`
 - `docs/audits/BOOT_001_AUDIT.md`
 - `docs/audits/BOOT_002_AUDIT.md`
 - `docs/audits/CFN_STANDARDIZATION_001.md`
@@ -166,6 +198,7 @@ Do not edit manually. Regenerate with `python scripts/generate_codebase_map.py`.
 
 ### `scripts`
 - `scripts/generate_codebase_map.py`
+- `scripts/test_tiers.py`
 
 ### `src`
 - `src/agentready/__init__.py`
@@ -196,8 +229,12 @@ Do not edit manually. Regenerate with `python scripts/generate_codebase_map.py`.
 - `src/agentready/infrastructure_tools.py`
 - `src/agentready/local_paths.py`
 - `src/agentready/render/__init__.py`
+- `src/agentready/render/ci_provider.py`
 - `src/agentready/render/existing.py`
 - `src/agentready/render/generator.py`
+- `src/agentready/render/next_steps.py`
+- `src/agentready/render/options.py`
+- `src/agentready/render/wizard.py`
 - `src/agentready/skill_qa.py`
 - `src/agentready/templates/__init__.py`
 - `src/agentready/templates/cloudformation/__init__.py`
@@ -242,10 +279,12 @@ Do not edit manually. Regenerate with `python scripts/generate_codebase_map.py`.
 - `src/agentready/templates/cloudformation/template/deployment/bitbucket-pipelines.yml.example`
 - `src/agentready/templates/cloudformation/template/deployment/environments.conf`
 - `src/agentready/templates/cloudformation/template/docs/ARCHITECTURE.md`
+- `src/agentready/templates/cloudformation/template/docs/START_HERE.md.jinja`
 - `src/agentready/templates/cloudformation/template/docs/adr/0000-template.md`
 - `src/agentready/templates/cloudformation/template/docs/adr/0001-catalog-driven-cloudformation.md`
 - `src/agentready/templates/cloudformation/template/docs/adr/0002-deploy-only-bitbucket.md`
 - `src/agentready/templates/cloudformation/template/docs/adr/0003-validated-pipeline-and-guarded-bootstrap.md`
+- `src/agentready/templates/cloudformation/template/docs/adr/0004-validation-receipt-and-pinned-oidc-trust.md`
 - `src/agentready/templates/cloudformation/template/docs/agent/index.md`
 - `src/agentready/templates/cloudformation/template/docs/agent/standards/architecture.md.jinja`
 - `src/agentready/templates/cloudformation/template/docs/agent/standards/ci-cd.md`
@@ -268,7 +307,10 @@ Do not edit manually. Regenerate with `python scripts/generate_codebase_map.py`.
 - `src/agentready/templates/cloudformation/template/docs/agent/workflows/security.md`
 - `src/agentready/templates/cloudformation/template/docs/changelog/index.md`
 - `src/agentready/templates/cloudformation/template/docs/generated/CODEBASE_MAP.md.jinja`
+- `src/agentready/templates/cloudformation/template/docs/infrastructure/AWS_SETUP.md`
 - `src/agentready/templates/cloudformation/template/docs/infrastructure/ENGINEERING.md`
+- `src/agentready/templates/cloudformation/template/docs/infrastructure/OIDC_BITBUCKET.md`
+- `src/agentready/templates/cloudformation/template/docs/infrastructure/TROUBLESHOOTING.md`
 - `src/agentready/templates/cloudformation/template/docs/infrastructure/environments.json`
 - `src/agentready/templates/cloudformation/template/docs/infrastructure/parameters.json`
 - `src/agentready/templates/cloudformation/template/docs/verification.json`
@@ -300,6 +342,7 @@ Do not edit manually. Regenerate with `python scripts/generate_codebase_map.py`.
 - `src/agentready/templates/cloudformation/template/scripts/pipeline_check.py`
 - `src/agentready/templates/cloudformation/template/scripts/project.py`
 - `src/agentready/templates/cloudformation/template/scripts/reference_check.py.jinja`
+- `src/agentready/templates/cloudformation/template/scripts/setup_status.py`
 - `src/agentready/templates/cloudformation/template/scripts/skill_check.py.jinja`
 - `src/agentready/templates/cloudformation/template/scripts/skill_qa.py.jinja`
 - `src/agentready/templates/cloudformation/template/scripts/skill_routes.py.jinja`
@@ -331,14 +374,26 @@ Do not edit manually. Regenerate with `python scripts/generate_codebase_map.py`.
 - `src/agentready/templates/cloudformation/template/tests/engine/changesets/remove.json`
 - `src/agentready/templates/cloudformation/template/tests/engine/changesets/sync-with-actual.json`
 - `src/agentready/templates/cloudformation/template/tests/engine/run.sh`
+- `src/agentready/templates/cloudformation/template/tests/fixtures/bootstrap-boundary-any-resource.yaml`
+- `src/agentready/templates/cloudformation/template/tests/fixtures/bootstrap-boundary-attached-to-role.yaml`
+- `src/agentready/templates/cloudformation/template/tests/fixtures/bootstrap-boundary-unanchored-resource.yaml`
 - `src/agentready/templates/cloudformation/template/tests/fixtures/bootstrap-boundary-with-iam.yaml`
+- `src/agentready/templates/cloudformation/template/tests/fixtures/bootstrap-boundary-without-account.yaml`
 - `src/agentready/templates/cloudformation/template/tests/fixtures/bootstrap-deployment-iam-write.yaml`
 - `src/agentready/templates/cloudformation/template/tests/fixtures/bootstrap-deployment-mixed-case.yaml`
 - `src/agentready/templates/cloudformation/template/tests/fixtures/bootstrap-deployment-without-deny.yaml`
+- `src/agentready/templates/cloudformation/template/tests/fixtures/bootstrap-execute-without-changeset-name.yaml`
 - `src/agentready/templates/cloudformation/template/tests/fixtures/bootstrap-execution-admin.yaml`
 - `src/agentready/templates/cloudformation/template/tests/fixtures/bootstrap-execution-unbounded.yaml`
+- `src/agentready/templates/cloudformation/template/tests/fixtures/bootstrap-execution-without-identity-deny.yaml`
+- `src/agentready/templates/cloudformation/template/tests/fixtures/bootstrap-identity-deny-conditioned.yaml`
+- `src/agentready/templates/cloudformation/template/tests/fixtures/bootstrap-rolearn-literal.yaml`
+- `src/agentready/templates/cloudformation/template/tests/fixtures/bootstrap-stack-deny-conditioned.yaml`
+- `src/agentready/templates/cloudformation/template/tests/fixtures/bootstrap-transform.yaml`
+- `src/agentready/templates/cloudformation/template/tests/fixtures/bootstrap-trust-literal-subject.yaml`
 - `src/agentready/templates/cloudformation/template/tests/fixtures/bootstrap-unexpected-identity.yaml`
 - `src/agentready/templates/cloudformation/template/tests/fixtures/broken-reference.yaml`
+- `src/agentready/templates/cloudformation/template/tests/fixtures/ec2-imdsv1-launch-template.yaml`
 - `src/agentready/templates/cloudformation/template/tests/fixtures/iam-access-key.yaml`
 - `src/agentready/templates/cloudformation/template/tests/fixtures/iam-admin-any-logical-id.yaml`
 - `src/agentready/templates/cloudformation/template/tests/fixtures/iam-admin-managed-sub.yaml`
@@ -351,9 +406,11 @@ Do not edit manually. Regenerate with `python scripts/generate_codebase_map.py`.
 - `src/agentready/templates/cloudformation/template/tests/fixtures/iam-role-policy-iam-wildcard.yaml`
 - `src/agentready/templates/cloudformation/template/tests/fixtures/iam-service-wildcard-list.yaml`
 - `src/agentready/templates/cloudformation/template/tests/fixtures/invalid-property.yaml`
+- `src/agentready/templates/cloudformation/template/tests/fixtures/kms-key-without-rotation.yaml`
 - `src/agentready/templates/cloudformation/template/tests/fixtures/missing-encryption.yaml`
 - `src/agentready/templates/cloudformation/template/tests/fixtures/missing-public-access-block.yaml`
 - `src/agentready/templates/cloudformation/template/tests/fixtures/missing-tls-policy.yaml`
+- `src/agentready/templates/cloudformation/template/tests/fixtures/network-ingress-resource-open.yaml`
 - `src/agentready/templates/cloudformation/template/tests/fixtures/public-s3.yaml`
 - `src/agentready/templates/cloudformation/template/tests/fixtures/review-action-qmark.yaml`
 - `src/agentready/templates/cloudformation/template/tests/fixtures/review-bootstrap-any-boundary.yaml`
@@ -380,6 +437,7 @@ Do not edit manually. Regenerate with `python scripts/generate_codebase_map.py`.
 - `src/agentready/templates/cloudformation/template/tests/fixtures/trust-root-wildcard-principal-arn.yaml`
 - `src/agentready/templates/cloudformation/template/tests/fixtures/trust-wildcard-principal.yaml`
 - `src/agentready/templates/cloudformation/template/tests/fixtures/unrestricted-ingress.yaml`
+- `src/agentready/templates/cloudformation/template/tests/fixtures/valid-compute-baseline.yaml`
 - `src/agentready/templates/cloudformation/template/tests/fixtures/valid-federated-human-role.yaml`
 - `src/agentready/templates/cloudformation/template/tests/fixtures/valid-network.yaml`
 - `src/agentready/templates/cloudformation/template/tests/fixtures/valid-oidc-deployment-trust.yaml`
@@ -387,6 +445,7 @@ Do not edit manually. Regenerate with `python scripts/generate_codebase_map.py`.
 - `src/agentready/templates/cloudformation/template/tests/fixtures/valid-workload-role.yaml`
 - `src/agentready/templates/cloudformation/template/tests/fixtures/valid.yaml`
 - `src/agentready/templates/cloudformation/template/tests/fixtures/workload-assume-role.yaml`
+- `src/agentready/templates/cloudformation/template/tests/fixtures/workload-federated-trust.yaml`
 - `src/agentready/templates/cloudformation/template/tests/fixtures/workload-iam-user.yaml`
 - `src/agentready/templates/cloudformation/template/tests/fixtures/workload-named-role.yaml`
 - `src/agentready/templates/cloudformation/template/tests/fixtures/workload-role-without-boundary.yaml`
@@ -495,6 +554,7 @@ Do not edit manually. Regenerate with `python scripts/generate_codebase_map.py`.
 - `src/agentready/verification.py`
 
 ### `tests`
+- `tests/conftest.py`
 - `tests/test_adversarial_boundaries.py`
 - `tests/test_architecture_evolution_stress.py`
 - `tests/test_architecture_report.py`
@@ -508,8 +568,10 @@ Do not edit manually. Regenerate with `python scripts/generate_codebase_map.py`.
 - `tests/test_continuity_untracked.py`
 - `tests/test_detach.py`
 - `tests/test_detached_project.py`
+- `tests/test_docs_contract.py`
 - `tests/test_doctor.py`
 - `tests/test_doctor_json.py`
+- `tests/test_doctor_providers.py`
 - `tests/test_environment_contracts.py`
 - `tests/test_evolution.py`
 - `tests/test_existing_init.py`
@@ -519,6 +581,7 @@ Do not edit manually. Regenerate with `python scripts/generate_codebase_map.py`.
 - `tests/test_generated_architecture.py`
 - `tests/test_generated_context.py`
 - `tests/test_generated_project.py`
+- `tests/test_guided_init.py`
 - `tests/test_identifier_scan.py`
 - `tests/test_infrastructure_tools.py`
 - `tests/test_init.py`
@@ -527,7 +590,9 @@ Do not edit manually. Regenerate with `python scripts/generate_codebase_map.py`.
 - `tests/test_package_check.py`
 - `tests/test_project.py`
 - `tests/test_references.py`
+- `tests/test_render_cache.py`
 - `tests/test_report_integration.py`
+- `tests/test_setup_status.py`
 - `tests/test_skill_contract.py`
 - `tests/test_smoke.py`
 - `tests/test_stress_diagnostics.py`
@@ -535,7 +600,9 @@ Do not edit manually. Regenerate with `python scripts/generate_codebase_map.py`.
 - `tests/test_stress_inventory.py`
 - `tests/test_stress_maintenance.py`
 - `tests/test_task_routing.py`
+- `tests/test_tiers.py`
 - `tests/test_verification.py`
+- `tests/test_wizard.py`
 - `tests/test_work_registry.py`
 
 ### `uv.lock`

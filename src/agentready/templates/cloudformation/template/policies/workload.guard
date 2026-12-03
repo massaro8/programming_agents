@@ -66,3 +66,14 @@ rule workload_attachments_local when %workload_attachments !empty or %workload_r
     %workload_role_policies.Properties.RoleName.Ref exists <<WRK-05 attach with Ref to a role of this template, never by name>>
   }
 }
+
+# WRK-06: federated (OIDC/SAML/Cognito) trust exists only in the bootstrap deployment role.
+# A catalog stack could otherwise create a bounded role that an external identity pool or
+# another repository's pipeline can assume.
+let workload_trust_statements = %workload_roles.Properties.AssumeRolePolicyDocument.Statement[ Effect == 'Allow' ]
+rule workload_no_federated_trust when %workload_trust_statements !empty {
+  %workload_trust_statements {
+    Principal.Federated !exists <<WRK-06 catalog roles must not trust federated identities; CI trust lives in the bootstrap>>
+    Action[*] != /(?i)^sts:AssumeRoleWith(WebIdentity|SAML)$/ <<WRK-06 catalog roles must not allow web-identity or SAML assumption>>
+  }
+}

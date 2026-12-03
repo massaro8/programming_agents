@@ -1,0 +1,292 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: CreateChangeSet RoleArn condition names a literal role instead of the execution role.
+Metadata:
+  TestExpectation:
+    RuleSet: bootstrap
+    Rules: [bootstrap_deployment_role_scope]
+    Ids: [BST-03]
+Parameters:
+  EnvironmentName:
+    Type: String
+    AllowedPattern: ^[a-z][a-z0-9-]*$
+    Description: Deployment environment (matches deployment/environments.conf).
+  Namespace:
+    Type: String
+    AllowedPattern: ^[a-z][a-z0-9-]{0,23}$
+    Description: Project namespace; stacks are named <namespace>-<environment>-<stack-id>.
+  OidcProviderArn:
+    Type: String
+    AllowedPattern: ^arn:aws[a-z-]*:iam::[0-9]{12}:oidc-provider/.+$
+    Description: Existing IAM OIDC identity provider for the CI system.
+  OidcAudience:
+    Type: String
+    AllowedPattern: ^ari:cloud:bitbucket::workspace/[0-9a-fA-F-]{36}$
+    Description: 'Exact audience (aud) shown in Repository settings > Pipelines > OpenID Connect: ari:cloud:bitbucket::workspace/<workspace-uuid> (no braces).'
+  OidcSubject:
+    Type: String
+    AllowedPattern: ^\{[0-9a-fA-F-]{36}\}:\{[0-9a-fA-F-]{36}\}:\*$
+    Description: 'Subject (sub) pattern pinned to exactly one repository and one deployment environment:
+      {repository-uuid}:{deployment-environment-uuid}:* (braces included, only the step UUID is a wildcard).
+      Steps without this deployment environment, other environments and other repositories cannot assume
+      the role.'
+  WorkloadServicePrincipals:
+    Type: CommaDelimitedList
+    Default: ec2.amazonaws.com
+    Description: Services to which the execution role may pass workload roles.
+Resources:
+  WorkloadBoundary:
+    Type: AWS::IAM::ManagedPolicy
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Upper bound for every role created by pipeline stacks.
+        must:
+        - Allow-only
+        - No IAM/STS/Organizations actions
+        - Project resources only
+    Properties:
+      ManagedPolicyName:
+        Fn::Sub: ${Namespace}-${EnvironmentName}-workload-boundary
+      Path:
+        Fn::Sub: /${Namespace}/${EnvironmentName}/
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+        - Sid: ProjectObjects
+          Effect: Allow
+          Action:
+          - s3:GetObject
+          - s3:PutObject
+          Resource:
+            Fn::Sub: arn:${AWS::Partition}:s3:::${Namespace}-${EnvironmentName}-*/*
+          Condition:
+            StringEquals:
+              aws:ResourceAccount:
+                Ref: AWS::AccountId
+        - Sid: ProjectBuckets
+          Effect: Allow
+          Action:
+          - s3:ListBucket
+          - s3:GetBucketLocation
+          Resource:
+            Fn::Sub: arn:${AWS::Partition}:s3:::${Namespace}-${EnvironmentName}-*
+          Condition:
+            StringEquals:
+              aws:ResourceAccount:
+                Ref: AWS::AccountId
+        - Sid: ProjectLogs
+          Effect: Allow
+          Action:
+          - logs:CreateLogStream
+          - logs:PutLogEvents
+          Resource:
+            Fn::Sub: arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/${Namespace}/${EnvironmentName}/*
+  ExecutionRole:
+    Type: AWS::IAM::Role
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Service role used by CloudFormation for every catalog stack.
+        must:
+        - Domain-scoped permissions
+        - Workload roles only with boundary
+        - Boundary removal denied
+        - No trust rewrites (replace a role to change its trust)
+    Properties:
+      Path:
+        Fn::Sub: /${Namespace}/${EnvironmentName}/cloudformation/
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+        - Effect: Allow
+          Principal:
+            Service: cloudformation.amazonaws.com
+          Action: sts:AssumeRole
+      Policies:
+      - PolicyName: storage-domain
+        PolicyDocument:
+          Version: '2012-10-17'
+          Statement:
+          - Sid: CreateProjectBuckets
+            Effect: Allow
+            Action: s3:CreateBucket
+            Resource:
+              Fn::Sub: arn:${AWS::Partition}:s3:::${Namespace}-${EnvironmentName}-*
+          - Sid: ConfigureProjectBuckets
+            Effect: Allow
+            Action:
+            - s3:ListBucket
+            - s3:GetBucketLocation
+            - s3:GetBucketPolicy
+            - s3:PutBucketPolicy
+            - s3:DeleteBucketPolicy
+            - s3:GetBucketVersioning
+            - s3:PutBucketVersioning
+            - s3:GetEncryptionConfiguration
+            - s3:PutEncryptionConfiguration
+            - s3:GetBucketPublicAccessBlock
+            - s3:PutBucketPublicAccessBlock
+            - s3:GetBucketOwnershipControls
+            - s3:PutBucketOwnershipControls
+            - s3:GetBucketTagging
+            - s3:PutBucketTagging
+            - s3:GetLifecycleConfiguration
+            - s3:PutLifecycleConfiguration
+            Resource:
+              Fn::Sub: arn:${AWS::Partition}:s3:::${Namespace}-${EnvironmentName}-*
+            Condition:
+              StringEquals:
+                aws:ResourceAccount:
+                  Ref: AWS::AccountId
+      - PolicyName: workload-roles
+        PolicyDocument:
+          Version: '2012-10-17'
+          Statement:
+          - Sid: CreateBoundedWorkloadRoles
+            Effect: Allow
+            Action:
+            - iam:CreateRole
+            - iam:PutRolePolicy
+            - iam:PutRolePermissionsBoundary
+            Resource:
+              Fn::Sub: arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${Namespace}/${EnvironmentName}/workload/*
+            Condition:
+              StringEquals:
+                iam:PermissionsBoundary:
+                  Ref: WorkloadBoundary
+          - Sid: ManageWorkloadRoles
+            Effect: Allow
+            Action:
+            - iam:GetRole
+            - iam:GetRolePolicy
+            - iam:ListRolePolicies
+            - iam:ListAttachedRolePolicies
+            - iam:DeleteRolePolicy
+            - iam:DeleteRole
+            - iam:TagRole
+            - iam:UntagRole
+            - iam:UpdateRole
+            - iam:UpdateRoleDescription
+            Resource:
+              Fn::Sub: arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${Namespace}/${EnvironmentName}/workload/*
+          - Sid: PassWorkloadRoles
+            Effect: Allow
+            Action: iam:PassRole
+            Resource:
+              Fn::Sub: arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${Namespace}/${EnvironmentName}/workload/*
+            Condition:
+              StringEquals:
+                iam:PassedToService:
+                  Ref: WorkloadServicePrincipals
+          - Sid: KeepWorkloadBoundary
+            Effect: Deny
+            Action: iam:DeleteRolePermissionsBoundary
+            Resource:
+              Fn::Sub: arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${Namespace}/${EnvironmentName}/workload/*
+          - Sid: NoDeploymentIdentityChanges
+            Effect: Deny
+            Action: iam:*
+            Resource:
+            - Fn::Sub: arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${Namespace}/${EnvironmentName}/ci/*
+            - Fn::Sub: arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${Namespace}/${EnvironmentName}/cloudformation/*
+            - Ref: WorkloadBoundary
+  DeploymentRole:
+    Type: AWS::IAM::Role
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Identity assumed by CI through OIDC; orchestrates change sets only.
+        must:
+        - aud and sub pinned
+        - Exact execution role
+        - Bootstrap stack denied
+    Properties:
+      Path:
+        Fn::Sub: /${Namespace}/${EnvironmentName}/ci/
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+        - Effect: Allow
+          Principal:
+            Federated:
+              Ref: OidcProviderArn
+          Action: sts:AssumeRoleWithWebIdentity
+          Condition:
+            StringEquals:
+              api.bitbucket.org/2.0/workspaces/REPLACE_WITH_WORKSPACE/pipelines-config/identity/oidc:aud:
+                Ref: OidcAudience
+            StringLike:
+              api.bitbucket.org/2.0/workspaces/REPLACE_WITH_WORKSPACE/pipelines-config/identity/oidc:sub:
+                Ref: OidcSubject
+      Policies:
+      - PolicyName: change-sets
+        PolicyDocument:
+          Version: '2012-10-17'
+          Statement:
+          - Sid: ValidateTemplates
+            Effect: Allow
+            Action: cloudformation:ValidateTemplate
+            Resource: '*'
+          - Sid: CreateChangeSetsWithExecutionRole
+            Effect: Allow
+            Action: cloudformation:CreateChangeSet
+            Resource:
+              Fn::Sub: arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${Namespace}-${EnvironmentName}-*/*
+            Condition:
+              StringEquals:
+                cloudformation:RoleArn:
+                  Fn::Sub: arn:${AWS::Partition}:iam::${AWS::AccountId}:role/admin
+              StringLike:
+                cloudformation:ChangeSetName: review-*
+          - Sid: ReviewChangeSets
+            Effect: Allow
+            Action:
+            - cloudformation:DescribeStacks
+            - cloudformation:DescribeChangeSet
+            - cloudformation:GetTemplate
+            Resource:
+              Fn::Sub: arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${Namespace}-${EnvironmentName}-*/*
+          - Sid: ExecuteEngineChangeSets
+            Effect: Allow
+            Action:
+            - cloudformation:ExecuteChangeSet
+            - cloudformation:DeleteChangeSet
+            Resource:
+              Fn::Sub: arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${Namespace}-${EnvironmentName}-*/*
+            Condition:
+              StringLike:
+                cloudformation:ChangeSetName:
+                - review-*
+                - Fn::Sub: arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:changeSet/review-*
+          - Sid: PassExactExecutionRole
+            Effect: Allow
+            Action: iam:PassRole
+            Resource:
+              Fn::GetAtt:
+              - ExecutionRole
+              - Arn
+            Condition:
+              StringEquals:
+                iam:PassedToService: cloudformation.amazonaws.com
+          - Sid: NotBootstrapStack
+            Effect: Deny
+            NotAction:
+            - cloudformation:Describe*
+            - cloudformation:Get*
+            - cloudformation:List*
+            Resource:
+              Fn::Sub: arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/*-bootstrap/*
+Outputs:
+  DeploymentRoleArn:
+    Description: Value for the CI deployment-role variable of this environment.
+    Value:
+      Fn::GetAtt:
+      - DeploymentRole
+      - Arn
+  ExecutionRoleArn:
+    Description: Value for the CI execution-role variable of this environment.
+    Value:
+      Fn::GetAtt:
+      - ExecutionRole
+      - Arn
+  WorkloadBoundaryArn:
+    Description: Permissions boundary required on every workload role.
+    Value:
+      Ref: WorkloadBoundary

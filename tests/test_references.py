@@ -190,6 +190,7 @@ def test_rt_doc_02_injected_bad_commands_fail(tmp_path: Path) -> None:
 def test_readme_architecture_and_infrastructure_docs_are_in_scope(repo: Path) -> None:
     _write(repo, "README.md", "`docs/missing-readme.md`\n")
     _write(repo, "docs/ARCHITECTURE.md", "`docs/missing-arch.md`\n")
+    _write(repo, "docs/START_HERE.md", "[guide](infrastructure/NOT_THERE.md)\n")
     _write(repo, "docs/infrastructure/ENGINEERING.md", "`parameters/x.json`\n")
     _write(repo, "docs/infrastructure/standards/iam.md", "`parameters/x.json`\n")
     _write(repo, "docs/infrastructure/adr/0001.md", "`parameters/x.json`\n")
@@ -198,6 +199,7 @@ def test_readme_architecture_and_infrastructure_docs_are_in_scope(repo: Path) ->
     assert found == {
         ("README.md", "docs/missing-readme.md"),
         ("docs/ARCHITECTURE.md", "docs/missing-arch.md"),
+        ("docs/START_HERE.md", "infrastructure/NOT_THERE.md"),
         ("docs/infrastructure/ENGINEERING.md", "parameters/x.json"),
         ("docs/infrastructure/standards/iam.md", "parameters/x.json"),
     }

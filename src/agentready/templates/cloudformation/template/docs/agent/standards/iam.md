@@ -12,7 +12,14 @@ reviewed exception.
 | Execution role | `stacks/bootstrap/`, path `/<namespace>/<env>/cloudformation/` | `cloudformation.amazonaws.com` | Domain permissions on project resources; create workload roles **only** with the workload boundary; cannot remove the boundary or touch `ci/`/`cloudformation/` roles |
 | Workload boundary | `stacks/bootstrap/` managed policy | — | Allow-only upper bound of every workload role; no IAM, STS, Organizations or account actions |
 | Workload roles | catalog stacks, path `/<namespace>/<env>/workload/` | AWS service principals, or same-account principals with conditions | Least-privilege inline policies, capped by the boundary |
-| Operator | outside the repository | human, federated | Runs `scripts/bootstrap.sh`; the only identity that changes the deployment identities |
+| Operator | outside the repository | human, own temporary credentials | Runs `scripts/bootstrap.sh` (`check`, `status`, `provider`, `plan`, `apply`); the only identity that changes the deployment identities; no static keys in the repository |
+
+The DeploymentRole trust is `aud` StringEquals the workspace audience and `sub` StringLike
+`{repository-uuid}:{deployment-environment-uuid}:*`. Only the DeploymentRole may operate on
+`<namespace>-<env>-*` stacks: a stack service role can be used by anyone allowed to operate on the stack
+without `iam:PassRole`. The bootstrap stack has no service role, has termination protection and is never
+run by CI. Never broaden permissions to fix an AccessDenied. Setup and role matrix:
+[AWS setup](../../infrastructure/AWS_SETUP.md).
 
 Five identities (adding a CI-run bootstrap role and an external-repository pair) are
 justified only when the bootstrap itself runs in CI; record that decision in an ADR.
@@ -34,9 +41,12 @@ justified only when the bootstrap itself runs in CI; record that decision in an 
 | Catalog-stack roles: workload boundary (`…-workload-boundary`), `/workload/` path, generated name; no IAM/STS/Organizations/SSO actions except `iam:PassRole`; standalone policies and instance profiles attach only by `Ref` to roles of the same template; no users, groups, managed policies, identity providers or SSO resources | Guard `workload_role_boundary`, `workload_no_identity_administration`, `workload_attachments_local`, `workload_no_identity_infrastructure` (WRK-01…05) |
 | Bootstrap contains only roles and the boundary managed policy | Guard `bootstrap_resource_types` (BST-00) |
 | Bootstrap roles are only OIDC deployment roles or CloudFormation execution roles, with inline policies | Guard `bootstrap_identity_classes` (BST-01) |
-| Deployment role: allow-list of change-set actions and `iam:PassRole` of the exact execution role (`Fn::GetAtt`, to CloudFormation only); change sets require `cloudformation:RoleArn`; no action on every stack; a Deny of every non-read CloudFormation action on the bootstrap stack | Guard `bootstrap_deployment_role_scope` (BST-02…04) |
-| Execution role: explicit actions only; IAM limited to an allow-list on the workload role path (no `UpdateAssumeRolePolicy`: replace a role to change its trust); role creation requires `StringEquals iam:PermissionsBoundary` = `Ref` of the boundary; Deny `iam:DeleteRolePermissionsBoundary` on the workload path | Guard `bootstrap_execution_role_boundary` (BST-05, BST-06) |
-| Boundary: Allow-only, explicit actions, no IAM/STS/Organizations/account/SSO actions | Guard `bootstrap_boundary_allow_only` (BST-07) |
+| Deployment role: allow-list of change-set actions and `iam:PassRole` of the exact execution role (`Fn::GetAtt`, to CloudFormation only); change sets require `StringEquals cloudformation:RoleArn` = `Fn::GetAtt` of the execution role (no literal or pattern); create/execute/delete change set limited by `cloudformation:ChangeSetName` = `review-*` (the only key `ExecuteChangeSet`/`DeleteChangeSet` support); no action on every stack; a Deny of every non-read CloudFormation action on the bootstrap stack | Guard `bootstrap_deployment_role_scope` (BST-02…04, BST-08) |
+| Execution role: explicit actions only; IAM limited to an allow-list on the workload role path (no `UpdateAssumeRolePolicy`: replace a role to change its trust); role creation requires `StringEquals iam:PermissionsBoundary` = `Ref` of the boundary; Deny `iam:DeleteRolePermissionsBoundary` on the workload path; Deny `iam:*` on the `ci/` and `cloudformation/` paths and the boundary (defence in depth) | Guard `bootstrap_execution_role_boundary` (BST-05, BST-06) |
+| Boundary: Allow-only, explicit actions (no `NotAction`/`NotResource`), no IAM/STS/Organizations/account/SSO actions, resources carry the `${Namespace}-${EnvironmentName}` prefix, S3 statements limited by `aws:ResourceAccount` | Guard `bootstrap_boundary_allow_only` (BST-07) |
+| Bootstrap templates declare no `Transform` (macros would rewrite reviewed policies) | Guard `bootstrap_no_transform` (BST-09) |
+
+BST-07 limit: the boundary accepts only this account's ARNs that start with the project prefix (S3: account-less ARNs bound by `aws:ResourceAccount`), never attached to an identity, and with no conditions on the required Deny statements. Actions that support only `Resource: '*'` (for example `cloudwatch:PutMetricData`, `ec2:Describe*`, Session Manager's `ssmmessages:*`) therefore cannot be in the boundary: adding them is a reviewed change to `policies/bootstrap.guard` and the template, recorded in an ADR.
 
 All rules select resources **by type and trust**, never by logical ID, Sid or name:
 renaming a resource cannot disable a check. Action names are compared

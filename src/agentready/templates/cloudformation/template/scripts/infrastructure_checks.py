@@ -37,26 +37,25 @@ def commands(root):
     commands.append(("stack catalog", [bash, "scripts/deploy.sh", "catalog"]))
     for script in ("cfn_lib.sh", "deploy.sh", "validate.sh", "bootstrap.sh"):
         commands.append(("shell syntax", [bash, "-n", "scripts/" + script]))
-    for template in sorted(local_path(root, infrastructure + "stacks").rglob("*")):
-        template = local_path(root, template.relative_to(root).as_posix())
-        if template.suffix.lower() in (".yaml", ".yml", ".json") and template.is_file():
-            commands.append(("cfn-lint", [tools["cfn-lint"], str(template)]))
-            # The template's location selects its rule sets; nothing inside it can opt out.
-            for rules in guard_rule_files(rule_set_for(template, root), root):
-                commands.append(
-                    (
-                        "Guard",
-                        [
-                            tools["cfn-guard"],
-                            "validate",
-                            "--rules",
-                            str(rules),
-                            "--data",
-                            str(template),
-                        ],
-                    )
-                )
+    candidates = sorted(local_path(root, infrastructure + "stacks").rglob("*"))
+    checked = [local_path(root, path.relative_to(root).as_posix()) for path in candidates]
+    templates = [
+        path
+        for path in checked
+        if path.suffix.lower() in (".yaml", ".yml", ".json") and path.is_file()
+    ]
+    # One cfn-lint process for all templates: its start-up dominates the cost. A finding in any
+    # template still fails the stage, and cfn-lint names the file.
+    if templates:
+        commands.append(("cfn-lint", [tools["cfn-lint"], *map(str, templates)]))
+    for template in templates:
+        # The template's location selects its rule sets; nothing inside it can opt out.
+        for rules in guard_rule_files(rule_set_for(template, root), root):
+            guard = [tools["cfn-guard"], "validate", "--rules", str(rules), "--data", str(template)]
+            commands.append(("Guard", guard))
     commands.append(("engine tests", [bash, infrastructure + "tests/engine/run.sh"]))
     commands.append(("bootstrap tests", [bash, infrastructure + "tests/bootstrap/run.sh"]))
     commands.append(("negative fixtures", [sys.executable, "scripts/fixture_check.py"]))
+    # Last: reached only when every stage above passed. scripts/deploy.sh requires it.
+    commands.append(("validation receipt", [yaml_python, "scripts/template_checks.py", "receipt"]))
     return commands

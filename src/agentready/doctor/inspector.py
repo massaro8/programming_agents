@@ -14,7 +14,13 @@ from agentready.core.profiles import EVOLUTION_SHARED
 from agentready.core.project import Project, ProjectPath
 from agentready.doctor.codebase_map import validate as validate_codebase_map
 from agentready.doctor.evolution import validate as validate_evolution
-from agentready.doctor.references import default_files, find_reference_problems
+from agentready.doctor.references import (
+    BITBUCKET_CI_PATHS,
+    GITHUB_CI_PATHS,
+    ci_optional_paths,
+    default_files,
+    find_reference_problems,
+)
 from agentready.doctor.work import validate as validate_work
 
 OPTIONAL_SHARED = (
@@ -113,6 +119,18 @@ def _guidance_references(text: str) -> set[str]:
         ):
             references.add(target)
     return references
+
+
+def _ci_choice(manifest: dict[str, object]) -> str | None:
+    initialization = manifest.get("initialization")
+    ci = initialization.get("ci") if isinstance(initialization, dict) else None
+    return ci if isinstance(ci, str) else None
+
+
+def _is_chosen_ci_file(rel: str, choice: str | None) -> bool:
+    if choice == "bitbucket":
+        return rel in BITBUCKET_CI_PATHS
+    return choice == "github" and rel in GITHUB_CI_PATHS
 
 
 def _dependency_values(data: object) -> list[str] | None:
@@ -231,8 +249,13 @@ def inspect(root: Path | str = ".") -> DoctorReport:
             manifest_pp,
         )
     )
+    # Provider-aware: files of the CI provider chosen at init are required; others are optional.
+    # Unknown choice (detached or older project) keeps the lenient pre-provider behaviour.
+    ci_optional = ci_optional_paths(manifest if valid else None)
+    ci_choice = _ci_choice(manifest) if valid else None
     ownership_entries: list[ArtifactOwnership] = []
     paths_ok = valid
+    paths_message = "ownership contains invalid paths"
     if valid:
         expected = {
             cls: set(paths)
@@ -259,14 +282,25 @@ def inspect(root: Path | str = ".") -> DoctorReport:
             paths_ok = all(
                 actual[cls] <= expected[cls]
                 and expected[cls] - actual[cls]
-                <= (optional if cls is OwnershipClass.SHARED else set())
+                <= (optional if cls is OwnershipClass.SHARED else set()) | ci_optional
                 for cls in OwnershipClass
             )
+            lost = sorted(
+                path
+                for cls in OwnershipClass
+                for path in expected[cls] - actual[cls]
+                if _is_chosen_ci_file(path, ci_choice)
+            )
+            if lost:
+                paths_message = (
+                    f"CI provider '{ci_choice}' was chosen at init but its file {lost[0]} "
+                    "is not declared in the manifest"
+                )
     findings.append(
         _finding(
             "ownership.paths",
             paths_ok,
-            "ownership paths are safe" if paths_ok else "ownership contains invalid paths",
+            "ownership paths are safe" if paths_ok else paths_message,
         )
     )
     unique = paths_ok and len({a.path for a in ownership_entries}) == len(ownership_entries)
@@ -291,6 +325,13 @@ def inspect(root: Path | str = ".") -> DoctorReport:
         if not artifact_ok and missing_artifact is None:
             missing_artifact = artifact.path
         artifacts_ok &= artifact_ok
+    missing_text = str(missing_artifact.path).replace("\\", "/") if missing_artifact else ""
+    artifact_failure = "declared artifact is missing or unsafe"
+    if _is_chosen_ci_file(missing_text, ci_choice):
+        artifact_failure = (
+            f"declared artifact {missing_text} is missing or unsafe; "
+            f"CI provider '{ci_choice}' was chosen at init and requires it"
+        )
     findings.append(
         _finding(
             "ownership.artifacts",
@@ -298,7 +339,7 @@ def inspect(root: Path | str = ".") -> DoctorReport:
             (
                 "declared artifacts exist"
                 if artifacts_ok
-                else "declared artifact is missing or unsafe"
+                else artifact_failure
                 if paths_ok
                 else "artifact checks are unavailable because ownership paths are invalid"
             ),
@@ -374,7 +415,7 @@ def inspect(root: Path | str = ".") -> DoctorReport:
     structure_ok = all(
         _safe_file(project, str(path))
         for path in required
-        if path.as_posix() not in OPTIONAL_SHARED
+        if path.as_posix() not in OPTIONAL_SHARED and path.as_posix() not in ci_optional
     ) and all(
         (project.path / x).is_dir()
         and not (project.path / x).is_symlink()

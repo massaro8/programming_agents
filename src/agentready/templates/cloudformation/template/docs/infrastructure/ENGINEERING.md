@@ -15,7 +15,16 @@ that deploys; deployment steps use the AWS CLI image with Bash/coreutils and ins
 nothing (ADR 0003 and the CI/CD standard). Validate locally before pushing with
 `python scripts/project.py check` or `bash scripts/validate.sh`; the pre-push hook is an
 optional convenience. Hybrid local verification still includes Python application
-checks. GitHub CI retains its validation workflow.
+checks. With `--ci github` a validation-only GitHub workflow is generated instead of the Bitbucket pipeline.
+
+Validation receipt: the last stage of `python scripts/project.py check` writes
+`.validation/deploy-receipt.sha256` (SHA-256 of the catalog, `deployment/environments.conf`
+and every catalog template). `scripts/deploy.sh` refuses `preflight`, `plan`, `execute` and the
+batch modes without a receipt that matches the current bytes, so a direct run cannot skip
+validation; in Bitbucket the validation step passes the receipt to later steps as an artifact.
+The receipt is a binding, not a signature: a hand-written receipt is a deliberate bypass.
+`--auth-only` and `inspect` need no receipt. Execution additionally requires the change set to
+contain exactly the validated catalog template.
 
 The generated environment configuration is initially empty and the sample stack is
 disabled, so an unconfigured branch deployment refuses to run. No AWS operation is
@@ -93,34 +102,30 @@ JSON environment contract serves the separate read-only inspection skill and sho
 be aligned explicitly when that optional workflow is used.
 
 Required Bitbucket deployment variables: the three referenced account/role variables
-and `AWS_REGION`. Enable `oidc: true`, associate the exact deployment environment,
-and scope trust to issuer, audience, repository UUID and deployment-environment UUID.
-The script rejects inherited static credentials/profiles, isolates AWS config files,
-uses a temporary web-identity token, checks STS account and assumed role, and rejects
-branch/environment/region mismatches. Branch naming alone grants no AWS permission.
+and `AWS_REGION` (table and how to obtain them: the OIDC guide `OIDC_BITBUCKET.md`,
+generated with `--ci bitbucket`). The script rejects inherited static credentials/profiles,
+isolates AWS config files, uses a temporary web-identity token, checks STS account and
+assumed role, and rejects branch/environment/region mismatches. Branch naming alone grants no
+AWS permission.
 
 The account OIDC provider is created by the operator. The CI deployment role,
 CloudFormation execution role and workload permissions boundary are defined in
 `stacks/bootstrap/deployment-identities.yaml`, outside the catalog (catalog rows under
-`stacks/bootstrap/` are rejected), and change only through the operator script:
+`stacks/bootstrap/` are rejected), and change only through the operator script
+`scripts/bootstrap.sh` (modes `check`, `status`, `provider`, `plan`, `apply`, `deploy`).
+Commands, the role matrix and the security model are in [AWS_SETUP.md](AWS_SETUP.md);
+errors are in [TROUBLESHOOTING.md](TROUBLESHOOTING.md); the guided path is
+[START_HERE](../START_HERE.md).
 
-```bash
-bash scripts/bootstrap.sh check
-bash scripts/bootstrap.sh plan <env> --authorize-plan
-bash scripts/bootstrap.sh apply <env> <change-set-arn> --authorize-execution <change-set-arn>
-```
-
-`deploy <env> --authorize-deploy` plans and applies without a pause; the checks are the
-same. Every mode runs cfn-lint, Guard (`security` + `bootstrap` rule sets) and
-`scripts/template_checks.py` before any AWS write; apply repeats them and refuses a
+Contracts that stay here: every mode runs cfn-lint, Guard (`security` + `bootstrap` rule sets)
+and `scripts/template_checks.py` before any AWS write; apply repeats them and refuses a
 change set whose template or parameters differ from the current ones, any removal,
-replacement, import or nested change. The script verifies the operator's account with
-STS, requires `BOOTSTRAP_OIDC_PROVIDER_ARN`, `BOOTSTRAP_OIDC_AUDIENCE` and
-`BOOTSTRAP_OIDC_SUBJECT` (repository + deployment environment, never a branch) in the
-environment, and enables termination protection. Replace `REPLACE_WITH_WORKSPACE` in the
-template's OIDC condition keys first. Copy the role ARNs from the stack outputs into the
-CI variables. The shipped execution role covers the storage domain and bounded workload
-roles; extend it per domain with explicit actions (see the IAM standard).
+replacement, import or nested change. The operator's account is verified with STS, and
+`BOOTSTRAP_OIDC_PROVIDER_ARN`, `BOOTSTRAP_OIDC_AUDIENCE` and `BOOTSTRAP_OIDC_SUBJECT`
+(repository + deployment environment, never a branch) are required. Termination protection is
+enabled on the bootstrap stack. `REPLACE_WITH_WORKSPACE` in the template's OIDC condition keys
+must be replaced first. The shipped execution role covers the storage domain and bounded
+workload roles; extend it per domain with explicit actions (see the IAM standard).
 A boundary is a ceiling, not a grant, and does not limit who can assume a role.
 Offline tests cannot attest deployed trust, permissions, boundaries or account security.
 
@@ -151,7 +156,7 @@ Atlassian documents that the first step of a pipeline cannot be manual
 (`scripts/pipeline_check.py` CI-01). The custom reviewed-execution steps
 accept `CHANGE_SET_ARN` independently, after reviewing the actual change set.
 
-`deployment/bitbucket-pipelines.yml.example` is only a supplemental optional fragment
+`bitbucket-pipelines.yml.example` (in the deployment directory) is only a supplemental optional fragment
 for explicit one-stack planning/review; merge it into the root file (it reuses its anchors).
 
 After separate authorization to create a plan (an AWS mutation):

@@ -38,10 +38,21 @@ REQUIRED = {
     "missing-public-access-block",
     "missing-tls-policy",
     "unrestricted-ingress",
+    "network-ingress-resource-open",
+    "ec2-imdsv1-launch-template",
+    "kms-key-without-rotation",
+    "valid-compute-baseline",
     "iam-admin-any-logical-id",
     "trust-cross-account-with-boundary",
     "workload-role-without-boundary",
+    "workload-federated-trust",
     "bootstrap-execution-admin",
+    "bootstrap-rolearn-literal",
+    "bootstrap-execute-without-changeset-name",
+    "bootstrap-boundary-any-resource",
+    "bootstrap-transform",
+    "bootstrap-boundary-attached-to-role",
+    "bootstrap-boundary-unanchored-resource",
 }
 
 
@@ -106,6 +117,38 @@ def failed_rules(guard, rules, path):
     return names, ids
 
 
+def lint_findings(linter, paths):
+    """Run cfn-lint once over every path; return {relative path: [(rule, output line)]}.
+
+    cfn-lint start-up dominates its cost (tens of seconds on Windows), so every fixture that
+    needs it is linted by one process. Findings are attributed to files through the
+    parseable format (path:line:column:end-line:end-column:rule:message), giving the same
+    per-file verdict as one invocation per file.
+    """
+    names = [path.relative_to(ROOT).as_posix() for path in paths]
+    result = subprocess.run(
+        [linter, "--format", "parseable", *names],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    findings = {name: [] for name in names}
+    for line in result.stdout.splitlines():
+        line = line.replace("\\", "/")  # cfn-lint prints native separators on Windows
+        name = next((name for name in names if line.startswith(name + ":")), None)
+        if name is None:
+            if line.strip():
+                raise RuntimeError(f"cfn-lint: output not attributed to a fixture: {line}")
+            continue
+        fields = line[len(name) + 1 :].split(":", 5)
+        findings[name].append((fields[4] if len(fields) > 4 else "?", line))
+    # Exit bit 1 is a cfn-lint failure; a non-zero exit without findings is unexplained.
+    if result.returncode & 1 or (result.returncode and not any(findings.values())):
+        raise RuntimeError(f"cfn-lint failed (exit {result.returncode})\n{result.stderr}")
+    return findings
+
+
 def main():
     base = ROOT / "infrastructure" if (ROOT / "infrastructure").is_dir() else ROOT
     policies = base / "policies"
@@ -126,24 +169,16 @@ def main():
             )
         )
     targeted, positives, negatives = set(), 0, 0
+    linted = [path for path in paths if path.stem in LINT_CASES or path.stem.startswith("valid")]
+    lint = lint_findings(tools["cfn-lint"], linted)
     for path in paths:
         text = path.read_text(encoding="utf-8")
+        found = lint.get(path.relative_to(ROOT).as_posix(), [])
         if path.stem in LINT_CASES:
-            result = subprocess.run(
-                [tools["cfn-lint"], str(path)],
-                cwd=ROOT,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            if (
-                result.returncode & 2 == 0
-                or LINT_CASES[path.stem] not in result.stdout + result.stderr
-            ):
-                print(
-                    f"{path.name}: expected cfn-lint {LINT_CASES[path.stem]}\n"
-                    f"{result.stdout}{result.stderr}"
-                )
+            expected = LINT_CASES[path.stem]
+            if not any(rule == expected for rule, _ in found):
+                print(f"{path.name}: expected cfn-lint error {expected}")
+                print("\n".join(line for _, line in found))
                 return 1
             negatives += 1
             continue
@@ -157,18 +192,12 @@ def main():
             failed |= names
             clauses |= ids
         if path.stem.startswith("valid"):
-            result = subprocess.run(
-                [tools["cfn-lint"], str(path)],
-                cwd=ROOT,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            if result.returncode or failed:
+            if found or failed:
                 print(
-                    f"{path.name}: positive fixture failed: cfn-lint exit "
-                    f"{result.returncode}, Guard {sorted(failed)}\n{result.stdout}"
+                    f"{path.name}: positive fixture failed: cfn-lint "
+                    f"{[rule for rule, _ in found]}, Guard {sorted(failed)}"
                 )
+                print("\n".join(line for _, line in found))
                 return 1
             positives += 1
             continue

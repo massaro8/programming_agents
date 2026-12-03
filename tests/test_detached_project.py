@@ -70,6 +70,7 @@ def declared_dependencies(config: dict[str, object]) -> list[str]:
     return values
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("profile", ("minimal", "application", "service"))
 def test_formal_detach_no_lock_in_qualification(tmp_path: Path, profile: str) -> None:
     uv = shutil.which("uv")

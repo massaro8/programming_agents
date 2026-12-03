@@ -1,0 +1,344 @@
+{%- set infra = infrastructure_prefix | default('') -%}
+{%- set docs_eng = 'infrastructure/' if infra else '' -%}
+{%- set standards = 'infrastructure/standards/' if infra else 'agent/standards/' -%}
+# Start here: from generation to the first reviewed change set
+
+This guide is the single path from a freshly generated repository to a deployment you
+reviewed. Every stage lists what the generator already did, what only you can do, what you
+may automate, how to verify, and what you should see. Nothing in stages 1 and 2 touches AWS.
+
+## Where am I?
+
+Run `python scripts/setup_status.py` at any time. It lists what is generated, configured,
+locally validated or still pending, with the evidence it checked and the next step to take.
+Add `--aws <env>` for a read-only check of the AWS account (operator credentials). It never
+reports AWS, OIDC or the pipeline as working because files exist: those are verified only by
+the read-only AWS check and by a pipeline run.
+
+| Stage | Goal | AWS |
+| --- | --- | --- |
+| 1 | Generate the repository | none |
+| 2 | Install tools and validate locally | none |
+| 3 | Configure environments, region and namespace | none |
+{%- if ci == 'bitbucket' %}
+| 4 | Collect the Bitbucket identifiers | none |
+| 5 | Create the AWS identities (operator credentials, once per environment) | read-only check, then **changes the account** |
+| 6 | Configure Bitbucket variables and test the login | read-only |
+| 7 | First deployment and first reviewed change set | **deploys** |
+{%- else %}
+| 4 | Deployment and CI (not available with this CI choice) | none |
+{%- endif %}
+
+Documentation map. **Operator guides** (what to do): this file,
+[AWS setup and IAM roles](infrastructure/AWS_SETUP.md),
+{%- if ci == 'bitbucket' %} [Bitbucket OIDC](infrastructure/OIDC_BITBUCKET.md),{% endif %}
+[troubleshooting](infrastructure/TROUBLESHOOTING.md). **Engineering documentation** (how and
+why): [engineering contract](infrastructure/ENGINEERING.md),
+[architecture]({{ docs_eng }}ARCHITECTURE.md), [standards]({{ standards }})
+(CloudFormation, IAM, CI/CD, security), [decision records]({{ docs_eng }}adr/) and
+`AGENTS.md` for coding agents.
+
+{% if ci == 'bitbucket' -%}
+CI provider: **Bitbucket Pipelines** (validation and deployment through OIDC).
+{%- elif ci == 'github' -%}
+CI provider: **GitHub Actions** (validation workflow only). Deployment from GitHub is **not
+supported**: this repository has no GitHub deployment adapter.
+{%- else -%}
+CI provider: **none** (local validation only). Deployment needs a supported CI provider
+(Bitbucket Pipelines).
+{%- endif %}
+
+{% if environments -%}
+Configured environments (from generation): {% for e in environments %}`{{ e.name }}` (branch `{{ e.branch }}`){% if not loop.last %}, {% endif %}{% endfor %}{% if aws_region %}; region `{{ aws_region }}`{% endif %}; resource namespace `{{ namespace }}`.
+{%- else -%}
+No environment is configured yet: stage 3 shows how to edit `{{ infra }}deployment/environments.conf`.
+The resource namespace suggested by the generator is `{{ namespace }}`.
+{%- endif %}
+
+## Stage 1. Generate the repository
+
+**AUTOMATICALLY GENERATED**
+- Catalog-driven CloudFormation layout: `{{ infra }}stacks/`, `{{ infra }}policies/` (Guard rules), `scripts/`,
+  `{{ infra }}tests/`, governance and agent instructions.
+- The deployment identities template `{{ infra }}stacks/bootstrap/deployment-identities.yaml`
+  (outside the catalog) and the operator script `scripts/bootstrap.sh`.
+{%- if ci == 'bitbucket' %}
+- `bitbucket-pipelines.yml` with a credential-free validation step and OIDC deployment steps.
+{%- elif ci == 'github' %}
+- `.github/workflows/ci.yml`, a validation-only workflow.
+{%- endif %}
+{%- if environments %}
+- `{{ infra }}deployment/environments.conf` with your environments.
+{%- else %}
+- `{{ infra }}deployment/environments.conf`, comments only (deliberately unconfigured).
+{%- endif %}
+
+**MANUAL CONFIGURATION**
+- Put the repository under version control: `git init`, `git add -A`, then
+  `git commit -m "Initial project"`.
+{%- if ci == 'bitbucket' %}
+- Create the Bitbucket repository, push this branch and enable Pipelines (Repository settings >
+  Pipelines > Settings). Stage 4 reads identifiers that exist only after this.
+{%- endif %}
+
+**OPTIONAL AUTOMATION**
+- Only if AgentReady is installed (this repository does not need it):
+  `agentready init <new-directory> --guided` shows what each choice generates.
+
+**VERIFICATION**
+- `git status` reports a clean tree after the first commit; no `.agentready/` content is
+  needed at runtime.
+
+**EXPECTED RESULT**
+- A repository that does not deploy anything on its own. Initialization performs no AWS call.
+
+## Stage 2. Install tools and validate locally
+
+**AUTOMATICALLY GENERATED**
+- `scripts/project.py` (`bootstrap`, `check`, `verify`), pinned cfn-lint and Guard
+  installation logic, and offline fake-AWS tests of the deployment engine.
+
+**MANUAL CONFIGURATION**
+- Install Python 3.12+ and uv, and use Bash 4+ (Git Bash on Windows) for the shell scripts.
+
+**OPTIONAL AUTOMATION**
+- Activate the optional pre-push hook (see the engineering contract).
+
+**VERIFICATION**
+```bash
+python scripts/project.py bootstrap
+python scripts/project.py check
+bash scripts/deploy.sh catalog
+```
+
+**EXPECTED RESULT**
+- `check` ends successfully and writes `.validation/deploy-receipt.sha256`; `catalog` prints
+  `Catalog valid`. The receipt is local, untracked and required by `scripts/deploy.sh`
+  before any plan or execution.
+
+## Stage 3. Configure environments, region and namespace
+
+**AUTOMATICALLY GENERATED**
+{%- if environments %}
+- `{{ infra }}deployment/environments.conf` rows for {% for e in environments %}`{{ e.name }}`{% if not loop.last %}, {% endif %}{% endfor %}{% if aws_region %} in region `{{ aws_region }}`{% endif %}, using the variable names
+  {% for e in environments %}`{{ e.upper }}_ACCOUNT`, `{{ e.upper }}_DEPLOYMENT_ROLE`, `{{ e.upper }}_EXECUTION_ROLE`{% if not loop.last %}; {% endif %}{% endfor %}.
+{%- else %}
+- Nothing: `{{ infra }}deployment/environments.conf` contains only a commented sample row.
+{%- endif %}
+
+**MANUAL CONFIGURATION**
+{%- if not environments %}
+- Add one row per environment to `{{ infra }}deployment/environments.conf` (seven fields):
+  `<branch> <env> <ACCOUNT_VAR> <region> <DEPLOYMENT_ROLE_VAR> <EXECUTION_ROLE_VAR> <namespace>`,
+  for example `dev dev DEV_ACCOUNT eu-west-1 DEV_DEPLOYMENT_ROLE DEV_EXECUTION_ROLE {{ namespace }}`.
+{%- if ci == 'bitbucket' %}
+- `bitbucket-pipelines.yml` is pre-wired for the environments `dev` (branch `dev`) and `cert`
+  (branch `cert`). Use these names, or rename every `dev`/`cert` entry of the pipeline (branch
+  keys, `deployment:`, `deploy-<env>-manual` and its branch check, `test-<env>-oidc`,
+  `execute-reviewed-<env>`). When a branch differs from its environment name (for example
+  `prod` on `main`), also replace the sample guard `"$BITBUCKET_BRANCH" =
+  "$BITBUCKET_DEPLOYMENT_ENVIRONMENT"` in the `execute-reviewed` step.
+  `python scripts/setup_status.py` reports both mismatches. Faster when you know the values:
+  generate the project with `--environments` (see below), which writes all of this for you.
+{%- endif %}
+{%- elif not aws_region %}
+- The region column is unset: edit `{{ infra }}deployment/environments.conf` and set an explicit region
+  such as `eu-west-1` for every row.
+{%- else %}
+- Review the generated rows (branch, region, namespace).
+{%- endif %}
+- Each environment has its own branch: a push to that branch deploys to that environment only
+  (for example `dev` on branch `dev` and `prod` on branch `main`).
+- Environment stack prefixes `<namespace>-<env>-` must not overlap: `prod` and `prod-dr`
+  in the same namespace are refused. Namespace: at most 24 characters.
+- Choose one AWS account per environment where possible (see
+  [AWS setup](infrastructure/AWS_SETUP.md#account-and-region-choice)).
+- Enable the sample stack for an environment by replacing `-` with the environment name in
+  the fourth column of `{{ infra }}stacks/catalog.conf` (later, in stage {% if ci == 'bitbucket' %}7{% else %}4{% endif %}).
+{%- if ci == 'bitbucket' %}
+{%- if bitbucket_workspace_configured %}
+- The Bitbucket workspace slug was filled into `{{ infra }}stacks/bootstrap/deployment-identities.yaml`
+  by the generator; check that it matches the part after `bitbucket.org/` in your repository URL.
+{%- else %}
+- Replace `REPLACE_WITH_WORKSPACE` in `{{ infra }}stacks/bootstrap/deployment-identities.yaml` (two OIDC
+  condition keys; condition keys cannot be parameters) with your Bitbucket workspace slug, the
+  part after `bitbucket.org/` in the repository URL. `bootstrap.sh` refuses to plan while the
+  placeholder is present.
+{%- endif %}
+{%- endif %}
+
+**OPTIONAL AUTOMATION**
+- Only if AgentReady is installed: generating a new directory with
+  `agentready init <new-directory> {% if infra %}--with cloudformation{% else %}--family cloudformation{% endif %}{% if ci == 'bitbucket' %} --bitbucket-workspace <slug>{% endif %} --aws-region <region> --environments dev,cert`
+  writes the mapping{% if ci == 'bitbucket' %}, the pipeline entries and the workspace slug{% endif %} for you.
+
+**VERIFICATION**
+```bash
+python scripts/project.py check
+```
+
+**EXPECTED RESULT**
+- The check passes with your mapping; unknown catalog environments, duplicate branches and
+  overlapping prefixes are reported before anything runs.
+
+{% if ci == 'bitbucket' -%}
+## Stage 4. Collect the Bitbucket identifiers
+
+**AUTOMATICALLY GENERATED**
+- The pipeline definitions: first step `Validate`, then `oidc: true` + `deployment: <env>`
+  steps, plus the custom pipelines `test-<env>-oidc` and `execute-reviewed-<env>`.
+
+**MANUAL CONFIGURATION**
+- Create one Bitbucket **deployment environment** per environment (Repository settings >
+  Pipelines > Deployments) with exactly the names in `{{ infra }}deployment/environments.conf`.
+- Read the OIDC **Audience** (it contains your workspace UUID), the repository UUID and the
+  deployment-environment UUID in the Bitbucket UI. Exact paths and the meaning of each value:
+  [OIDC_BITBUCKET.md](infrastructure/OIDC_BITBUCKET.md).
+- Export them for the operator session of each environment:
+  `BOOTSTRAP_OIDC_AUDIENCE` and `BOOTSTRAP_OIDC_SUBJECT` (format
+  `{repository-uuid}:{deployment-environment-uuid}:*`).
+
+**OPTIONAL AUTOMATION**
+- None: the UUIDs are read from the Bitbucket UI.
+
+**VERIFICATION**
+- The audience matches `ari:cloud:bitbucket::workspace/<workspace-uuid>` and the subject has
+  exactly two braced UUIDs followed by `:*`. `bash scripts/bootstrap.sh check` (offline) passes;
+  stage 5 confirms them with `status`, which needs operator AWS credentials.
+
+**EXPECTED RESULT**
+- You hold the audience and the subject for each environment; no secret is involved.
+
+## Stage 5. Create the AWS identities (operator, once per environment)
+
+**AUTOMATICALLY GENERATED**
+- `scripts/bootstrap.sh` (`check`, `status`, `provider`, `plan`, `apply`, `deploy`) and the
+  identities template: DeploymentRole, ExecutionRole and WorkloadBoundary. Static preflight
+  (cfn-lint, Guard, template checks) runs before any AWS write.
+
+**MANUAL CONFIGURATION**
+- Authenticate as the operator with temporary credentials (for example `aws login` or IAM
+  Identity Center); never store static keys in the repository.
+- Export the account ID variable named in `{{ infra }}deployment/environments.conf`, for example
+  `export DEV_ACCOUNT=111111111111`.
+- Create or reuse the IAM OIDC provider, then plan, review and apply. Full commands, required
+  operator permissions and the role matrix: [AWS_SETUP.md](infrastructure/AWS_SETUP.md).
+
+**OPTIONAL AUTOMATION**
+- `bash scripts/bootstrap.sh provider <env> --authorize-create` creates the OIDC provider only
+  when it is missing. `bash scripts/bootstrap.sh deploy <env> --authorize-deploy` plans and applies
+  without a review pause; prefer plan, review, apply for IAM.
+
+**VERIFICATION**
+```bash
+bash scripts/bootstrap.sh check
+bash scripts/bootstrap.sh status <env>
+```
+
+**EXPECTED RESULT**
+- `status` lists `OK` for credentials, the provider, the three `BOOTSTRAP_OIDC_*` variables
+  (`BOOTSTRAP_OIDC_PROVIDER_ARN` is exported after `provider` prints it) and the bootstrap stack
+  (with termination protection); only the CI variables of stage 6 remain.
+
+## Stage 6. Configure Bitbucket variables and test the login
+
+**AUTOMATICALLY GENERATED**
+- The pipeline reads, per environment, the variables named in `{{ infra }}deployment/environments.conf`.
+
+**MANUAL CONFIGURATION**
+- In each Bitbucket deployment environment set the account ID, the DeploymentRole ARN and
+  the ExecutionRole ARN (stack outputs `DeploymentRoleArn` and `ExecutionRoleArn`) and
+  `AWS_REGION`. Do not commit them. Table of variables:
+  [OIDC_BITBUCKET.md](infrastructure/OIDC_BITBUCKET.md#variables).
+- Configure Bitbucket deployment permissions and branch restrictions (see the security model
+  in [AWS_SETUP.md](infrastructure/AWS_SETUP.md#security-model)).
+
+**OPTIONAL AUTOMATION**
+- None required; the OIDC test pipeline is one click.
+
+**VERIFICATION**
+- Run the custom pipeline `test-<env>-oidc` (Pipelines > Run pipeline > Custom). It runs
+  `scripts/deploy.sh --auth-only`, which checks authentication and the account/role identity only.
+  It is not a least-privilege proof.
+
+**EXPECTED RESULT**
+- The step ends with `OIDC identity verified; token lifetime left: <n> s; nothing deployed`. On failure see
+  [TROUBLESHOOTING.md](infrastructure/TROUBLESHOOTING.md).
+
+## Stage 7. First deployment and first reviewed change set
+
+**AUTOMATICALLY GENERATED**
+- Validate, then `bash scripts/deploy.sh`: a read-only preflight of all selected stacks,
+  then one `review-*` change set per stack, created with the ExecutionRole. Add-only change
+  sets execute automatically, except additions of IAM, KMS or Lambda-permission resources,
+  which always wait for review; Modify changes are left for review; Remove, Replace, Import
+  and nested changes are refused.
+
+**MANUAL CONFIGURATION**
+- Enable a stack for an environment in `{{ infra }}stacks/catalog.conf` (fourth column), commit and push
+  to the branch mapped to that environment (a push to a mapped branch is a deployment).
+- For stacks that create IAM resources, set the deployment variable `CFN_REVIEWED_IAM=yes`
+  only after reviewing their IAM changes. It lets plans request IAM capabilities; IAM additions
+  are still executed only through `execute-reviewed-<env>` with the exact ARN.
+- To execute a reviewed Modify change set: inspect the change set in the CloudFormation
+  console, then run the custom pipeline `execute-reviewed-<env>` with `CHANGE_SET_ARN` set to
+  the exact ARN.
+
+**OPTIONAL AUTOMATION**
+- Merge `{{ infra }}deployment/bitbucket-pipelines.yml.example` to add `inspect-<env>` (read-only stack
+  status) and `plan-<env>` (create a plan without executing) pipelines.
+
+**VERIFICATION**
+```bash
+python scripts/project.py check
+```
+- In Bitbucket the Validate step passes, then the deploy step logs `Review change set:` and
+  the stack status.
+
+**EXPECTED RESULT**
+- Stack `{{ namespace }}-<env>-<stack-id>` reaches `CREATE_COMPLETE` (or the change set waits
+  for your review); the stack was created through the ExecutionRole.
+{%- else -%}
+## Stage 4. Deployment and CI
+
+**AUTOMATICALLY GENERATED**
+{%- if ci == 'github' %}
+- `.github/workflows/ci.yml`: validation only (`python scripts/project.py check`).
+{%- else %}
+- No CI configuration.
+{%- endif %}
+- The deployment engine (`scripts/deploy.sh`) and the identities bootstrap exist but are
+  written for Bitbucket Pipelines OIDC.
+
+**MANUAL CONFIGURATION**
+{%- if ci == 'github' %}
+- Deployment from GitHub Actions is not supported: there is no GitHub adapter. Do not build
+  an ad hoc deployment with static AWS keys. To deploy, generate the repository with
+  `--ci bitbucket`.
+{%- else %}
+- Deployment needs a supported CI provider (Bitbucket Pipelines): generate the repository
+  with `--ci bitbucket`. Until then, only local validation is available.
+{%- endif %}
+- You can read how the identities work in [AWS_SETUP.md](infrastructure/AWS_SETUP.md).
+
+**OPTIONAL AUTOMATION**
+{%- if ci == 'github' %}
+- Run the validation workflow on pull requests and pushes.
+{%- else %}
+- Run `python scripts/project.py check` in any CI of your choice.
+{%- endif %}
+
+**VERIFICATION**
+```bash
+python scripts/project.py check
+```
+
+**EXPECTED RESULT**
+- Validation passes locally{% if ci == 'github' %} and in GitHub Actions{% endif %}; nothing is deployed and no AWS resource exists.
+{%- endif %}
+
+## Where to go next
+
+- Identity model, bootstrap commands and security model: [AWS_SETUP.md](infrastructure/AWS_SETUP.md)
+- Errors and how to fix them: [TROUBLESHOOTING.md](infrastructure/TROUBLESHOOTING.md)
+- Contracts (catalog, parameters, change-set rules): [ENGINEERING.md](infrastructure/ENGINEERING.md)

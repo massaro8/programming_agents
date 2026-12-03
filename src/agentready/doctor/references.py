@@ -1,9 +1,9 @@
 """Static reference checker for agent-facing guidance (stdlib only, offline, deterministic).
 
-Scope: AGENTS.md, CLAUDE.md, README.md, docs/ARCHITECTURE.md, docs/agent/**/*.md,
-docs/infrastructure/**/*.md (Hybrid projects keep the CloudFormation standards there) and
-.agents/skills/*/SKILL.md. Decision records (docs/adr/**, docs/infrastructure/adr/**) and work
-records (docs/work/**) are never scanned because history may legitimately cite removed
+Scope: AGENTS.md, CLAUDE.md, README.md, docs/ARCHITECTURE.md, docs/START_HERE.md,
+docs/agent/**/*.md, docs/infrastructure/**/*.md (Hybrid projects keep the CloudFormation standards
+there) and .agents/skills/*/SKILL.md. Decision records (docs/adr/**, docs/infrastructure/adr/**)
+and work records (docs/work/**) are never scanned because history may legitimately cite removed
 structures.
 
 Extracted references (fenced code blocks are skipped for paths and links):
@@ -27,6 +27,7 @@ from __future__ import annotations
 import ast
 import re
 import sys
+import tomllib
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
@@ -84,6 +85,69 @@ _COMMAND = re.compile(r"python3?\s+scripts/project\.py(?:[ \t]+([^`\n]*))?")
 _WORD = re.compile(r"^[a-z][a-z0-9-]*$")
 
 
+# CI-provider assets exist only for the provider chosen at init (`agentready init --ci`), which
+# is recorded in `.agentready/manifest.toml` as `[initialization] ci`. This module is also copied
+# into generated projects, so it stays stdlib-only; tests keep these sets in sync with
+# `agentready.render.ci_provider.excluded_files`.
+BITBUCKET_CI_PATHS = frozenset(
+    {
+        "bitbucket-pipelines.yml",
+        "deployment/bitbucket-pipelines.yml.example",
+        "infrastructure/deployment/bitbucket-pipelines.yml.example",  # Hybrid layout
+        "docs/infrastructure/OIDC_BITBUCKET.md",
+    }
+)
+GITHUB_CI_PATHS = frozenset({".github/workflows/ci.yml"})
+CI_CHOICES = ("bitbucket", "github", "none")
+
+
+def read_manifest(root: Path) -> dict[str, object] | None:
+    """Parse `.agentready/manifest.toml`; None when absent (e.g. detached), unsafe or invalid."""
+
+    path = Path(root) / ".agentready" / "manifest.toml"
+    try:
+        if path.is_symlink() or not path.is_file():
+            return None
+        parsed = tomllib.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, tomllib.TOMLDecodeError):
+        return None
+    return parsed
+
+
+def ci_optional_paths(manifest: dict[str, object] | None) -> frozenset[str]:
+    """Project-relative CI-provider files that may legitimately be absent.
+
+    Keyed on the provider recorded at init:
+
+    * ``bitbucket``: the GitHub workflow is optional (never in Hybrid, where it is Python CI);
+    * ``github``: the Bitbucket files are optional;
+    * ``none``: every provider file is optional (the Hybrid Python workflow excepted).
+
+    Fallbacks when the choice is unknown: no manifest (detached project) or an
+    infrastructure manifest without ``[initialization] ci`` (older project) exempts all provider
+    files, the lenient behaviour from before provider awareness; a valid manifest of a pure Python
+    project exempts nothing, because it never renders provider files.
+    """
+
+    everything = BITBUCKET_CI_PATHS | GITHUB_CI_PATHS
+    if manifest is None:
+        return everything
+    components = manifest.get("components")
+    hybrid = isinstance(components, list) and "cloudformation" in components
+    if manifest.get("family", "python") != "cloudformation" and not hybrid:
+        return frozenset()
+    github = frozenset() if hybrid else GITHUB_CI_PATHS
+    initialization = manifest.get("initialization")
+    ci = initialization.get("ci") if isinstance(initialization, dict) else None
+    if ci == "bitbucket":
+        return github
+    if ci == "github":
+        return BITBUCKET_CI_PATHS
+    if ci == "none":
+        return BITBUCKET_CI_PATHS | github
+    return BITBUCKET_CI_PATHS | github if hybrid else everything
+
+
 @dataclass(frozen=True, slots=True, order=True)
 class Problem:
     file: str
@@ -100,6 +164,7 @@ def default_files(root: Path) -> list[Path]:
         root / "CLAUDE.md",
         root / "README.md",
         root / "docs" / "ARCHITECTURE.md",
+        root / "docs" / "START_HERE.md",
     ]
     agent_docs = root / "docs" / "agent"
     if agent_docs.is_dir() and not agent_docs.is_symlink():
@@ -230,6 +295,7 @@ def find_reference_problems(root: Path, files: Iterable[Path] | None = None) -> 
     except OSError:
         top_level = set()
     accepted = accepted_commands(root)
+    optional_ci = ci_optional_paths(read_manifest(root))
     problems: set[Problem] = set()
     # Hybrid projects keep infrastructure under infrastructure/; their infrastructure docs
     # cite catalog paths (stacks/, deployment/, tests/...) relative to that directory.
@@ -263,8 +329,13 @@ def find_reference_problems(root: Path, files: Iterable[Path] | None = None) -> 
                         problems.add(Problem(rel, number, "missing-link", imp))
             for span in _CODE_SPAN.finditer(line):
                 rel_path = _path_target(span.group(1), root, top_level)
-                if rel_path is not None and not any(
-                    _inside(root, base / rel_path) and (base / rel_path).exists() for base in bases
+                if (
+                    rel_path is not None
+                    and rel_path not in optional_ci
+                    and not any(
+                        _inside(root, base / rel_path) and (base / rel_path).exists()
+                        for base in bases
+                    )
                 ):
                     problems.add(Problem(rel, number, "missing-path", rel_path))
             for link in _LINK.finditer(_CODE_SPAN.sub(" ", line)):
@@ -272,6 +343,13 @@ def find_reference_problems(root: Path, files: Iterable[Path] | None = None) -> 
                 if href is None:
                     continue
                 resolved = path.parent / href
+                if _inside(root, resolved) and not resolved.exists():
+                    try:
+                        target_rel = resolved.resolve().relative_to(root.resolve()).as_posix()
+                    except (ValueError, OSError):
+                        target_rel = ""
+                    if target_rel in optional_ci:
+                        continue
                 if not (_inside(root, resolved) and resolved.exists()):
                     problems.add(Problem(rel, number, "missing-link", href))
     return sorted(problems)

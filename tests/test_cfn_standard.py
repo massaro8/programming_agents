@@ -23,7 +23,10 @@ def bash_path() -> str:
     return found
 
 
-@pytest.mark.parametrize("components", [(), ("cloudformation",)])
+# ``standalone``/``hybrid`` ids let CI run the two multi-minute engine suites as separate shards.
+@pytest.mark.engine
+@pytest.mark.slow
+@pytest.mark.parametrize("components", [(), ("cloudformation",)], ids=("standalone", "hybrid"))
 def test_generated_catalog_engine_and_defaults(tmp_path: Path, components: tuple[str, ...]) -> None:
     root = tmp_path / "catalog-example"
     generate_project(
@@ -41,7 +44,10 @@ def test_generated_catalog_engine_and_defaults(tmp_path: Path, components: tuple
     assert (base / "deployment/environments.conf").read_text().splitlines()[-1].startswith("#")
     pipeline = (root / "bitbucket-pipelines.yml").read_text()
     config = yaml.safe_load(pipeline)
-    assert config["image"] == "public.ecr.aws/aws-cli/aws-cli:2.37.10"
+    assert config["image"] == (
+        "public.ecr.aws/aws-cli/aws-cli:2.37.10"
+        "@sha256:3dacc5db57c923c4223e949795f538ecf1f2212b2b7d5a028b47b97f91564c0d"
+    )
     assert config["clone"]["depth"] == 1
     assert "default" not in config["pipelines"]
     steps = config["definitions"]["steps"]
@@ -89,7 +95,7 @@ def test_generated_catalog_engine_and_defaults(tmp_path: Path, components: tuple
         cwd=root,
         capture_output=True,
         text=True,
-        timeout=420,
+        timeout=900,
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "Engine offline regression tests passed" in result.stdout

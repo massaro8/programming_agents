@@ -1,0 +1,48 @@
+== A: CloudFormation without CI
+PASS A init
+PASS A no CI files or provider guide
+PASS A project.py check
+PASS A doctor healthy
+PASS A first-run summary states no CI
+== B: CloudFormation with Bitbucket, workspace, region, environments
+PASS B init
+PASS B workspace placeholder filled
+PASS B Bitbucket guide present, GitHub workflow absent
+PASS B environments.conf rows
+PASS B project.py check (lint, Guard, fixtures, engine, bootstrap, pipeline, references)
+PASS B validation receipt written
+PASS B doctor healthy
+PASS B next steps printed
+== C: multiple environments with custom branches
+PASS C init
+PASS C pipeline_check
+PASS C later environments manual, per-env OIDC test pipelines
+PASS C branch mapping
+PASS C overlapping environment prefixes refused at init, nothing written
+PASS C doctor healthy
+== D/E: existing AWS configuration and invalid OIDC (bootstrap.sh against the simulator)
+PASS D status on existing provider and stack proposes no creation
+PASS D existing provider reused, not duplicated
+PASS D provider with foreign audience not modified
+PASS E invalid OIDC refused before any change set: issuer
+PASS E invalid OIDC refused before any change set: audience
+PASS E invalid OIDC refused before any change set: repository-wide
+PASS E invalid OIDC refused before any change set: any-subject
+PASS E invalid OIDC refused before any change set: foreign-account-provider
+== F: direct deployment entrypoint
+PASS F current receipt accepted; later configuration checks still stop the direct run
+PASS F template edited after validation refused
+PASS F missing receipt refused
+PASS F no environment-variable bypass
+== G: detach
+PASS G detach
+PASS G metadata removed
+PASS G agentready not importable from project
+PASS G project.py check after detach
+== H: other profiles (Hybrid; Python covered by the pytest suite)
+PASS H Hybrid init with --ci none
+PASS H Hybrid doctor healthy
+PASS H Hybrid keeps Python CI, no Bitbucket files
+PASS H Python family rejects CloudFormation-only options
+== done
+failures: 0

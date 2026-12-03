@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Standalone offline catalog and AWS helpers. Requires Bash 4+ and coreutils.
+# Sourced library: work, namespace and environment are globals of the sourcing script.
+# shellcheck disable=SC2154
 set -euo pipefail
 export LC_ALL=C
 # Prevent Git Bash argument rewriting of IAM paths and file:// URIs.
@@ -38,6 +40,7 @@ load_catalog() {
     [[ -z $last || $stage == "$last" || $stage > $last ]] || die "Catalog stage order: $stage after $last"
     [[ $sid =~ ^[a-z][a-z0-9-]*$ && ${#sid} -le 64 ]] || die "Invalid stack identifier: $sid"
     [[ -z ${seen[$sid]+x} ]] || die "Duplicate stack: $sid"
+    [[ $sid != bootstrap && $sid != *-bootstrap ]] || die 'Stack identifiers bootstrap and *-bootstrap are reserved for the deployment identities stack'
     [[ $template =~ ^stacks/[A-Za-z0-9_./-]+\.(yaml|yml)$ ]] || die "Invalid template path: $template"
     # Bootstrap IAM templates live outside the catalog and are never deployed by the generic engine.
     [[ ${template,,} != stacks/bootstrap/* ]] || die 'Bootstrap templates are deployed only by scripts/bootstrap.sh'
@@ -181,7 +184,12 @@ inspect_change_set() {
     log "$action $logical $type replacement=$replacement"
     [[ $type != AWS::IAM::* && $type != AWS::EC2::* && $type != AWS::S3::* && $type != AWS::KMS::* ]] || log 'SECURITY REVIEW REQUIRED: permissions, networking, storage or key changes'
     case $action in
-      Add) [[ $replacement == None || $replacement == False ]] || die 'Unexpected Add replacement metadata' ;;
+      Add) [[ $replacement == None || $replacement == False ]] || die 'Unexpected Add replacement metadata'
+        # New identities, policies, keys and invocation permissions always need human review,
+        # even when CFN_REVIEWED_IAM is set for the environment.
+        if [[ $restriction == add-only && $type =~ ^AWS::(IAM::.*|KMS::.*|Lambda::Permission)$ ]]; then
+          die "$type requires explicit change-set review; execute the reviewed ARN separately"
+        fi ;;
       Modify) [[ $restriction != add-only ]] || die "Modify requires explicit change-set review; execute the reviewed ARN separately"
         [[ $replacement == False ]] || die 'Replacement risk requires separate procedure' ;;
       *) die 'Deletion/import/unknown action requires separate procedure' ;;

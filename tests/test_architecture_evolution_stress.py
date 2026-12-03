@@ -67,6 +67,7 @@ def test_report_rejects_junction_boundaries_without_writes(
     assert not (root / "docs/generated").exists()
 
 
+@pytest.mark.slow
 def test_functional_evolution_and_detached_repeatability(tmp_path: Path) -> None:
     root = tmp_path / "document-service"
     generate_project(root, profile="service", components=("cloudformation",))

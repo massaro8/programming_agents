@@ -57,4 +57,10 @@ exclude = ["src/agentready/templates"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-ra"
+addopts = "-ra --strict-markers"
+markers = [
+  "generated_project: renders a project through copier (assigned automatically by tests/conftest.py)",
+  "engine: runs the generated offline bash engine qualification suite (tests/engine/run.sh)",
+  "slow: individually takes minutes on Windows; excluded from FAST and FOCUSED by default",
+  "security: regression for a security boundary; kept in FAST when cheap",
+]

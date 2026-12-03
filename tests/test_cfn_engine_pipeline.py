@@ -14,6 +14,8 @@ import yaml
 import agentready
 from agentready.render.generator import generate_project
 
+pytestmark = pytest.mark.security
+
 TEMPLATE = Path(agentready.__file__).parent / "templates/cloudformation/template"
 
 
@@ -67,8 +69,14 @@ def test_changeset_fixtures_are_realistic_and_evaluate_like_the_cli(query: Modul
         query.evaluate(fixtures["add-only"], "Changes[].Type")
 
 
-BASE = """
-image: public.ecr.aws/aws-cli/aws-cli:2.37.10
+DEPLOY_IMAGE = (
+    "public.ecr.aws/aws-cli/aws-cli:2.37.10"
+    "@sha256:3dacc5db57c923c4223e949795f538ecf1f2212b2b7d5a028b47b97f91564c0d"
+)
+BASE = (
+    "\nimage: "
+    + DEPLOY_IMAGE
+    + """
 definitions:
   steps:
     - step: &validate
@@ -77,6 +85,8 @@ definitions:
         script:
           - python -m pip install cfn-lint==1.57.2
           - python scripts/project.py check
+        artifacts:
+          - .validation/**
     - step: &deploy
         name: Deploy
         oidc: true
@@ -85,6 +95,7 @@ definitions:
 pipelines:
 {pipelines}
 """
+)
 DIGEST = "0" * 64
 
 
@@ -285,7 +296,9 @@ def test_rt_ci_06_parallel_validation_does_not_precede_deploy(lint: ModuleType) 
 def test_rt_ci_06_validation_must_be_plain_and_unconditional(lint: ModuleType) -> None:
     def validation(script: str, extra: str = "") -> str:
         return dev_pipeline(
-            f"      - step:\n          name: v\n{extra}          script:\n{script}", DEPLOY_STEP
+            f"      - step:\n          name: v\n{extra}          artifacts: [.validation/**]\n"
+            f"          script:\n{script}",
+            DEPLOY_STEP,
         )
 
     condition = (
@@ -379,3 +392,17 @@ def test_rt_ci_07_bootstrap_in_any_pipeline_fails(lint: ModuleType) -> None:
         "          deployment: dev\n          script:\n            - cd scripts && ./bootstrap.sh apply\n"  # noqa: E501
     )
     assert "CI-07" in ids(run_lint(lint, boot))
+
+
+def test_rt_ci_08_validation_publishes_receipt(lint: ModuleType) -> None:
+    """deploy.sh needs the receipt written by the validation step (CI-08)."""
+    text = BASE.replace("        artifacts:\n          - .validation/**\n", "")
+    errors = lint.check(yaml.safe_load(text.format(digest=DIGEST, pipelines=GOOD)))
+    assert "CI-08" in ids(errors)
+    read_only = """  custom:
+    check:
+      - step: *validate
+"""
+    assert "CI-08" not in ids(
+        lint.check(yaml.safe_load(text.format(digest=DIGEST, pipelines=read_only)))
+    )

@@ -8,7 +8,7 @@ custom:
   inspect-sandbox:
     - step:
         name: Inspect stacks (read only)
-        image: public.ecr.aws/aws-cli/aws-cli:2.37.10
+        image: public.ecr.aws/aws-cli/aws-cli:2.37.10@sha256:3dacc5db57c923c4223e949795f538ecf1f2212b2b7d5a028b47b97f91564c0d
         oidc: true
         deployment: sandbox
         script:
@@ -22,7 +22,7 @@ custom:
     - step: *validate
     - step:
         name: Create authorized plan (does not execute)
-        image: public.ecr.aws/aws-cli/aws-cli:2.37.10
+        image: public.ecr.aws/aws-cli/aws-cli:2.37.10@sha256:3dacc5db57c923c4223e949795f538ecf1f2212b2b7d5a028b47b97f91564c0d
         oidc: true
         deployment: sandbox
         script:
@@ -34,7 +34,7 @@ custom:
     - step: *validate
     - step:
         name: Execute separately reviewed exact change set
-        image: public.ecr.aws/aws-cli/aws-cli:2.37.10
+        image: public.ecr.aws/aws-cli/aws-cli:2.37.10@sha256:3dacc5db57c923c4223e949795f538ecf1f2212b2b7d5a028b47b97f91564c0d
         oidc: true
         deployment: sandbox
         script:

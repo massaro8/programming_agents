@@ -1,0 +1,21 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Standalone ingress rule open to the internet.
+Metadata:
+  TestExpectation:
+    RuleSet: security
+    Rules: [scoped_ingress_resources]
+    Ids: [NET-01]
+Resources:
+  Group:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Example
+      VpcId: vpc-0123456789abcdef0
+  OpenSsh:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref Group
+      IpProtocol: tcp
+      FromPort: 22
+      ToPort: 22
+      CidrIp: 0.0.0.0/0

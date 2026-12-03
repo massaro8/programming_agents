@@ -18,6 +18,8 @@ from agentready.cli import main
 from agentready.doctor.inspector import inspect
 from agentready.render.generator import generate_project
 
+pytestmark = pytest.mark.security
+
 
 def test_existing_tools_do_not_install(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(tools, "find_tool", lambda root, name: f"/owner/{name}")

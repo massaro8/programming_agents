@@ -35,6 +35,7 @@ def files(root: Path) -> dict[str, bytes]:
     return {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*") if p.is_file()}
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("profile", ("minimal", "application", "service"))
 def test_qualify_independent_generated_project(tmp_path: Path, profile: str) -> None:
     uv = shutil.which("uv")

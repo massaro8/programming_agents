@@ -11,6 +11,8 @@ from agentready.cli import main
 from agentready.detach.service import DetachError, detach_project
 from agentready.render.generator import generate_project
 
+pytestmark = pytest.mark.security
+
 
 def _project(tmp_path: Path, name: str = "demo_agentready") -> Path:
     root = tmp_path / name

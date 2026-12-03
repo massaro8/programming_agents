@@ -14,6 +14,8 @@ from agentready.cli import main
 from agentready.doctor.inspector import inspect
 from agentready.render.generator import generate_project
 
+pytestmark = pytest.mark.security
+
 
 def test_bootstrap_runs_local_stages_in_order(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -145,6 +147,7 @@ def test_project_bootstrap_stops_on_check_failure_without_removing_project(
     assert (project / "README.md").is_file()
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("profile", ("minimal", "application", "service"))
 def test_opt_in_bootstrap_prepares_each_profile(tmp_path: Path, profile: str) -> None:
     uv = shutil.which("uv")

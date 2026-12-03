@@ -14,6 +14,11 @@ rule bootstrap_resource_types {
   ] empty <<BST-00 the bootstrap contains only AWS::IAM::Role and the boundary AWS::IAM::ManagedPolicy>>
 }
 
+# BST-09: no transforms or macros; Guard must see the template that IAM receives.
+rule bootstrap_no_transform {
+  Transform !exists <<BST-09 bootstrap templates use no Transform (macros would rewrite the reviewed policies)>>
+}
+
 let bootstrap_roles = Resources.*[ Type == 'AWS::IAM::Role' ]
 rule bootstrap_identity_classes when %bootstrap_roles !empty {
   %bootstrap_roles.Properties.AssumeRolePolicyDocument.Statement[ Effect == 'Allow' ] {
@@ -42,6 +47,16 @@ rule bootstrap_deployment_role_scope when %deployment_roles !empty {
     }
     when some Action[*] == /(?i)^cloudformation:CreateChangeSet$/ {
       Condition.StringEquals[ keys == 'cloudformation:RoleArn' ] !empty <<BST-03 change sets must be created with the execution role (cloudformation:RoleArn)>>
+      Condition.StringEquals[ keys == 'cloudformation:RoleArn' ].'Fn::GetAtt' exists <<BST-03 cloudformation:RoleArn must reference the execution role with Fn::GetAtt (no literal ARN or pattern)>>
+      Condition[ keys != 'StringEquals' ][ keys == /(?i)^cloudformation:RoleArn$/ ] empty <<BST-03 cloudformation:RoleArn is matched only with StringEquals>>
+    }
+    # ChangeSetName is the only condition key ExecuteChangeSet and DeleteChangeSet support
+    # (Service Authorization Reference); the engine names every change set review-*.
+    when some Action[*] == /(?i)^cloudformation:(CreateChangeSet|ExecuteChangeSet|DeleteChangeSet)$/ {
+      Condition.StringLike[ keys == 'cloudformation:ChangeSetName' ] !empty <<BST-08 change-set create/execute/delete is limited by cloudformation:ChangeSetName>>
+      Condition.StringLike[ keys == 'cloudformation:ChangeSetName' ][*] {
+        this == 'review-*' or 'Fn::Sub' == /:changeSet\/review-\*$/ <<BST-08 cloudformation:ChangeSetName allows only review-* (name or change-set ARN form)>>
+      }
     }
     when some Action[*] != /(?i)^cloudformation:ValidateTemplate$/ {
       Resource[ this == '*' ] empty <<BST-03 change-set actions are limited to project stacks>>
@@ -52,6 +67,7 @@ rule bootstrap_deployment_role_scope when %deployment_roles !empty {
     let bootstrap_denies = Properties.Policies[*].PolicyDocument.Statement[ Effect == 'Deny' some Resource[*].'Fn::Sub' == /:stack\/.*-bootstrap\/\*$/ ]
     %bootstrap_denies !empty <<BST-04 deployment role must explicitly deny changes to the bootstrap stack>>
     %bootstrap_denies {
+      Condition !exists <<BST-04 the bootstrap-stack Deny is unconditional>>
       NotAction[*] == /(?i)^cloudformation:(Describe|Get|List)\*$/ or Action[*] == /(?i)^cloudformation:\*$/ <<BST-04 the bootstrap-stack Deny must cover every non-read CloudFormation action>>
     }
   }
@@ -84,17 +100,39 @@ rule bootstrap_execution_role_boundary when %execution_roles !empty {
     let boundary_denies = Properties.Policies[*].PolicyDocument.Statement[ Effect == 'Deny' some Action[*] == /(?i)^iam:DeleteRolePermissionsBoundary$/ ]
     %boundary_denies !empty <<BST-06 execution role must deny removing the workload boundary>>
     %boundary_denies {
+      Condition !exists <<BST-06 the boundary Deny is unconditional>>
       Resource[*].'Fn::Sub' == /:role\/\$\{Namespace\}\/\$\{EnvironmentName\}\/workload\/\*$/ <<BST-06 the boundary Deny must cover the workload role path>>
     }
+    # Defence in depth: the allow-list already excludes these paths.
+    let identity_denies = Properties.Policies[*].PolicyDocument.Statement[ Effect == 'Deny' some Action[*] == /(?i)^iam:\*$/ ]
+    %identity_denies !empty <<BST-06 execution role must deny every IAM action on the deployment identities and the boundary>>
+    %identity_denies.Condition !exists <<BST-06 the identity Deny is unconditional>>
+    some %identity_denies.Resource[*].'Fn::Sub' == /:role\/\$\{Namespace\}\/\$\{EnvironmentName\}\/ci\/\*$/ <<BST-06 the identity Deny must cover the CI role path>>
+    some %identity_denies.Resource[*].'Fn::Sub' == /:role\/\$\{Namespace\}\/\$\{EnvironmentName\}\/cloudformation\/\*$/ <<BST-06 the identity Deny must cover the execution role path>>
   }
 }
 
 # BST-07: managed policies in the bootstrap are permissions boundaries:
-# allow-only, explicit actions, no identity, federation or account actions.
+# allow-only, explicit actions, no identity, federation or account actions, and never
+# attached to an identity as a permission policy.
 let bootstrap_boundaries = Resources.*[ Type == 'AWS::IAM::ManagedPolicy' ]
 rule bootstrap_boundary_allow_only when %bootstrap_boundaries !empty {
+  %bootstrap_boundaries.Properties {
+    Roles !exists <<BST-07 the boundary is never attached to roles as a permission policy>>
+    Users !exists <<BST-07 the boundary is never attached to users>>
+    Groups !exists <<BST-07 the boundary is never attached to groups>>
+  }
   %bootstrap_boundaries.Properties.PolicyDocument.Statement[*] {
     Effect == 'Allow' <<BST-07 boundary statements are Allow-only>>
+    NotAction !exists <<BST-07 boundary statements use Action, never NotAction>>
+    NotResource !exists <<BST-07 boundary statements use Resource, never NotResource>>
+    Resource[*] is_struct <<BST-07 boundary resources are project-scoped Fn::Sub patterns (no '*')>>
+    # Anchored ARN: S3 (account-less ARNs, bound by aws:ResourceAccount below) or this region and
+    # account; the project prefix follows without wildcards before it.
+    Resource[*].'Fn::Sub' == /^arn:\$\{AWS::Partition\}:(s3:::|[a-z0-9-]+:\$\{AWS::Region\}:\$\{AWS::AccountId\}:[^*]*)\$\{Namespace\}[-\/]\$\{EnvironmentName\}[-\/]/ <<BST-07 boundary resources are this account's ARNs that start with the project prefix ${Namespace}-${EnvironmentName}>>
+    when some Action[*] == /(?i)^s3:/ {
+      Condition.StringEquals[ keys == 'aws:ResourceAccount' ].Ref == 'AWS::AccountId' <<BST-07 S3 boundary statements are limited to this account (aws:ResourceAccount)>>
+    }
     Action[*] != /(?i)^(iam|sts|organizations|account|sso|identitystore):/ <<BST-07 boundary must not allow identity or account administration>>
     Action[*] != /\*/ <<BST-07 boundary actions are listed explicitly>>
   }

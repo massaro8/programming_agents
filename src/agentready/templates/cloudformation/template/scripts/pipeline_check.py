@@ -2,10 +2,12 @@
 """Offline lint of bitbucket-pipelines.yml against the deployment safety policy.
 
 Usage: python scripts/pipeline_check.py [path-to-bitbucket-pipelines.yml]
-Checks: CI-01 manual first step, CI-02 OIDC/deployment/static keys, CI-03 pinned images and
-no installs in OIDC steps, CI-04 branch guard (an actual comparison), CI-05 reserved (custom
-allowed-values vs catalog; not implemented), CI-06 validation before deploy (pipes and imported
-pipelines cannot be verified and fail), CI-07 no bootstrap in any pipeline.
+Checks: CI-01 manual first step, CI-02 OIDC/deployment/static keys, CI-03 pinned images (digest
+for OIDC and installing steps) and no installs in OIDC steps, CI-04 branch guard (an actual
+comparison), CI-05 reserved (custom allowed-values vs catalog; not implemented), CI-06
+validation before deploy (pipes and imported pipelines cannot be verified and fail), CI-07 no
+bootstrap in any pipeline, CI-08 the validation step before an engine step publishes the
+validation receipt (artifacts: .validation/**) that scripts/deploy.sh requires.
 
 Needs PyYAML (installed together with cfn-lint). Output lines are
 `pipeline_check: <ID>: <pipeline>/<step index>: <message>`; exit status 1 when any check fails.
@@ -219,6 +221,21 @@ def is_validation(step: dict[str, Any]) -> bool:
     )
 
 
+def publishes_receipt(step: dict[str, Any]) -> bool:
+    """CI-08: the receipt written by project.py check must reach the deploy steps as an artifact."""
+    artifacts = step.get("artifacts")
+    if isinstance(artifacts, dict):
+        artifacts = artifacts.get("paths")
+    return isinstance(artifacts, list) and any(
+        str(path).strip()
+        in (".validation/**", ".validation/*", ".validation/deploy-receipt.sha256")
+        for path in artifacts
+    )
+
+
+DIGEST = re.compile(r"@sha256:[0-9a-f]{64}$")
+
+
 def image_name(image: Any) -> str | None:
     if isinstance(image, dict):
         image = image.get("name")
@@ -275,6 +292,14 @@ def check(config: dict[str, Any]) -> list[str]:
         steps = flatten(items)
         first_deploy: int | None = None
         validated_groups: list[Any] = []
+        if any(runs_engine(step) for step in steps):
+            for index, step in enumerate(steps):
+                if is_validation(step) and not publishes_receipt(step):
+                    fail(
+                        "CI-08",
+                        f"{name}/{index}",
+                        "validation step must publish artifacts: .validation/** (deploy receipt)",
+                    )
         for index, step in enumerate(steps):
             where = f"{name}/{index}"
             image = image_name(step.get("image")) or global_image
@@ -289,6 +314,8 @@ def check(config: dict[str, Any]) -> list[str]:
                 fail("CI-03", where, f"OIDC step must not install tools ({', '.join(installs)})")
             if installs and not step.get("oidc") and image and "@sha256:" not in image:
                 fail("CI-03", where, "a step that installs tools must use a digest-pinned image")
+            if step.get("oidc") and image and not DIGEST.search(image):
+                fail("CI-03", where, "an OIDC step (AWS credentials) needs a digest-pinned image")
             if runs_engine(step):
                 if step.get("oidc") is not True:
                     fail("CI-02", where, "a step running a deploy command needs oidc: true")

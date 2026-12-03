@@ -3,7 +3,7 @@
 # Deploy/OIDC steps use the AWS CLI image and install nothing. Lint this file: python scripts/pipeline_check.py.
 # Configure branch/environment mappings, OIDC roles and catalog enablement before deployment.
 # Auto and selected manual stacks follow catalog order. Modify changes require exact-ARN review.
-image: public.ecr.aws/aws-cli/aws-cli:2.37.10
+image: public.ecr.aws/aws-cli/aws-cli:2.37.10@sha256:3dacc5db57c923c4223e949795f538ecf1f2212b2b7d5a028b47b97f91564c0d
 
 clone:
   depth: 1
@@ -16,6 +16,9 @@ definitions:
         name: Validate (governance, cfn-lint, Guard, fixtures, contract, engine tests)
         image: python:3.12.12-bookworm@sha256:c0abd0758831ad99b7a29e0c1a875da9c4abb9a2e3f21e2eeb585dbcadfb6cd0
         max-time: 20
+        # The deployment receipt written by the last check stage reaches the later deploy steps.
+        artifacts:
+          - .validation/**
         script:
           # Bitbucket injects BITBUCKET_STEP_OIDC_TOKEN into every step (even without oidc: true);
           # validation never authenticates, so it is unset here.

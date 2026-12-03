@@ -1,7 +1,11 @@
 import json
 import subprocess
 
+import pytest
+
 from agentready.aws_inspection import discover, inspect_stack
+
+pytestmark = pytest.mark.security
 
 
 def test_missing_tools_and_unsupported_toolkit() -> None:

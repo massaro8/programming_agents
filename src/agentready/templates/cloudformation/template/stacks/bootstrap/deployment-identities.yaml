@@ -3,9 +3,9 @@ Description: >-
   Deployment identities for one environment: OIDC deployment role (CI), CloudFormation
   execution role and workload permissions boundary. Deployed only by
   scripts/bootstrap.sh with operator credentials; never part of stacks/catalog.conf.
-# Configure before the first plan: replace REPLACE_WITH_WORKSPACE in the two OIDC
-# condition keys with the Bitbucket workspace slug (keys cannot be parameters).
-# scripts/bootstrap.sh refuses to plan while the placeholder is present.
+# Configure before the first plan: the two OIDC condition keys below must name your
+# Bitbucket workspace slug (keys cannot be parameters). scripts/bootstrap.sh refuses to
+# plan while they still hold the generator's placeholder.
 Parameters:
   EnvironmentName:
     Type: String
@@ -21,14 +21,18 @@ Parameters:
     Description: Existing IAM OIDC identity provider for the CI system.
   OidcAudience:
     Type: String
-    MinLength: 1
-    Description: Exact audience (aud) issued by the CI identity provider.
+    AllowedPattern: '^ari:cloud:bitbucket::workspace/[0-9a-fA-F-]{36}$'
+    Description: >-
+      Exact audience (aud) shown in Repository settings > Pipelines > OpenID Connect:
+      ari:cloud:bitbucket::workspace/<workspace-uuid> (no braces).
   OidcSubject:
     Type: String
-    AllowedPattern: '^[^*].*:.+$'
+    AllowedPattern: '^\{[0-9a-fA-F-]{36}\}:\{[0-9a-fA-F-]{36}\}:\*$'
     Description: >-
-      Subject (sub) pattern pinned to repository and deployment environment, for
-      Bitbucket <repository-uuid>:<deployment-environment-uuid>:* . Never a branch.
+      Subject (sub) pattern pinned to exactly one repository and one deployment
+      environment: {repository-uuid}:{deployment-environment-uuid}:* (braces included,
+      only the step UUID is a wildcard). Steps without this deployment environment,
+      other environments and other repositories cannot assume the role.
   WorkloadServicePrincipals:
     Type: CommaDelimitedList
     Default: ec2.amazonaws.com
@@ -50,10 +54,16 @@ Resources:
             Effect: Allow
             Action: [s3:GetObject, s3:PutObject]
             Resource: !Sub 'arn:${AWS::Partition}:s3:::${Namespace}-${EnvironmentName}-*/*'
+            Condition:
+              StringEquals:
+                aws:ResourceAccount: !Ref AWS::AccountId
           - Sid: ProjectBuckets
             Effect: Allow
             Action: [s3:ListBucket, s3:GetBucketLocation]
             Resource: !Sub 'arn:${AWS::Partition}:s3:::${Namespace}-${EnvironmentName}-*'
+            Condition:
+              StringEquals:
+                aws:ResourceAccount: !Ref AWS::AccountId
           - Sid: ProjectLogs
             Effect: Allow
             Action: [logs:CreateLogStream, logs:PutLogEvents]
@@ -79,10 +89,13 @@ Resources:
           PolicyDocument:
             Version: '2012-10-17'
             Statement:
-              - Sid: ProjectBuckets
+              - Sid: CreateProjectBuckets
+                Effect: Allow
+                Action: s3:CreateBucket
+                Resource: !Sub 'arn:${AWS::Partition}:s3:::${Namespace}-${EnvironmentName}-*'
+              - Sid: ConfigureProjectBuckets
                 Effect: Allow
                 Action:
-                  - s3:CreateBucket
                   - s3:ListBucket
                   - s3:GetBucketLocation
                   - s3:GetBucketPolicy
@@ -101,6 +114,9 @@ Resources:
                   - s3:GetLifecycleConfiguration
                   - s3:PutLifecycleConfiguration
                 Resource: !Sub 'arn:${AWS::Partition}:s3:::${Namespace}-${EnvironmentName}-*'
+                Condition:
+                  StringEquals:
+                    aws:ResourceAccount: !Ref AWS::AccountId
         - PolicyName: workload-roles
           PolicyDocument:
             Version: '2012-10-17'
@@ -184,14 +200,28 @@ Resources:
                 Condition:
                   StringEquals:
                     cloudformation:RoleArn: !GetAtt ExecutionRole.Arn
-              - Sid: ReviewAndExecuteChangeSets
+                  StringLike:
+                    cloudformation:ChangeSetName: review-*
+              - Sid: ReviewChangeSets
                 Effect: Allow
                 Action:
                   - cloudformation:DescribeStacks
                   - cloudformation:DescribeChangeSet
+                  - cloudformation:GetTemplate
+                Resource: !Sub 'arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${Namespace}-${EnvironmentName}-*/*'
+              # ExecuteChangeSet has no cloudformation:RoleArn key: limit it to change sets this
+              # engine created (review-*), never one an operator planned with another role.
+              - Sid: ExecuteEngineChangeSets
+                Effect: Allow
+                Action:
                   - cloudformation:ExecuteChangeSet
                   - cloudformation:DeleteChangeSet
                 Resource: !Sub 'arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${Namespace}-${EnvironmentName}-*/*'
+                Condition:
+                  StringLike:
+                    cloudformation:ChangeSetName:
+                      - review-*
+                      - !Sub 'arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:changeSet/review-*'
               - Sid: PassExactExecutionRole
                 Effect: Allow
                 Action: iam:PassRole
@@ -205,7 +235,7 @@ Resources:
                   - cloudformation:Describe*
                   - cloudformation:Get*
                   - cloudformation:List*
-                Resource: !Sub 'arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${Namespace}-${EnvironmentName}-bootstrap/*'
+                Resource: !Sub 'arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/*-bootstrap/*'
 Outputs:
   DeploymentRoleArn:
     Description: Value for the CI deployment-role variable of this environment.

@@ -17,6 +17,8 @@ from agentready.doctor.inspector import inspect
 from agentready.local_paths import repository_write
 from agentready.render.generator import GeneratorError, generate_project
 
+pytestmark = pytest.mark.security
+
 
 def junction(link: Path, target: Path) -> None:
     if os.name != "nt":

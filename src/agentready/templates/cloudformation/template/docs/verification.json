@@ -17,7 +17,8 @@
       "engine tests",
       "template checks",
       "pipeline",
-      "bootstrap tests"
+      "bootstrap tests",
+      "validation receipt"
     ],
     "DOCS": [
       "work registry",

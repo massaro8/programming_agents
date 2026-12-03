@@ -6,12 +6,17 @@ Usage:
                                                full static preflight of one template
                                                (cfn-lint, Guard rule sets, checks below);
                                                used by scripts/bootstrap.sh before any AWS write
+  python scripts/template_checks.py receipt    record SHA-256 of the validated deployment inputs in
+                                               .validation/deploy-receipt.sha256 (last stage of
+                                               project.py check; scripts/deploy.sh refuses to
+                                               plan or execute without a matching receipt)
 
 Checks (IDs appear in messages; see docs/agent/standards/cloudformation.md):
   TPL-01  no Outputs.*.Export and no Fn::ImportValue (wire stacks by same-named outputs)
   TPL-02  no literal 12-digit account IDs and no literal `arn:aws:` partitions
   TPL-03  ManagedPolicyArns never Ref a template parameter (value not determinable)
-  TPL-04  a parameter used as an OIDC `sub` value has AllowedPattern and no Default
+  TPL-04  a parameter used as an OIDC `sub` value has an anchored AllowedPattern without
+          `.*`, `.+` or alternation, and no Default
   TPL-05  no Transform, Fn::Transform, nested stacks or AWS::Serverless resources (macros
           and nested templates are not visible to the static checks)
   TPL-06  a parameter used as a federated principal has an AllowedPattern for an IAM
@@ -119,7 +124,12 @@ def problems(path: Path) -> list[str]:
         if where and where[-1] == "Federated" and isinstance(node, dict) and "Ref" in node:
             parameter = parameters.get(node["Ref"])
             pattern = parameter.get("AllowedPattern", "") if isinstance(parameter, dict) else ""
-            if "oidc-provider" not in pattern or "Default" in (parameter or {}):
+            if (
+                not pattern.startswith("^arn:")
+                or ":oidc-provider/" not in pattern
+                or "|" in pattern
+                or "Default" in (parameter or {})
+            ):
                 found.append(
                     f"TPL-06 federated principal parameter {node['Ref']} needs an OIDC provider "
                     "AllowedPattern and no Default"
@@ -145,13 +155,16 @@ def problems(path: Path) -> list[str]:
             )
         if where and where[-1].endswith(":sub") and isinstance(node, dict) and "Ref" in node:
             parameter = parameters.get(node["Ref"])
+            pattern = parameter.get("AllowedPattern", "") if isinstance(parameter, dict) else ""
             if (
                 not isinstance(parameter, dict)
-                or "AllowedPattern" not in parameter
+                or not (pattern.startswith("^") and pattern.endswith("$"))
+                or any(token in pattern for token in (".*", ".+", "|"))
                 or "Default" in parameter
             ):
                 found.append(
-                    f"TPL-04 OIDC sub parameter {node['Ref']} needs AllowedPattern and no Default"
+                    f"TPL-04 OIDC sub parameter {node['Ref']} needs an anchored "
+                    "AllowedPattern without .*, .+ or | and no Default"
                 )
     return found
 
@@ -206,6 +219,47 @@ def preflight(template: Path, root: Path = ROOT) -> int:
     return status
 
 
+RECEIPT = ".validation/deploy-receipt.sha256"
+
+
+def deployment_inputs(root: Path = ROOT) -> list[Path]:
+    """Files whose content scripts/deploy.sh sends to AWS or uses to choose what to send."""
+    base = infrastructure_base(root)
+    files = [base / "stacks/catalog.conf", base / "deployment/environments.conf"]
+    files += sorted(
+        path
+        for path in (base / "stacks").rglob("*")
+        if path.is_file() and path.suffix.lower() in (".yaml", ".yml", ".json")
+    )
+    return files
+
+
+def write_receipt(root: Path = ROOT) -> int:
+    """Written only after every earlier check stage passed (project.py stops at the first failure).
+
+    The format is exactly `sha256sum` output so the deploy image needs nothing but coreutils.
+    A receipt binds the deployment to validated bytes; it is not a signature: writing one by hand
+    is a deliberate bypass, outside what this guard prevents.
+    """
+    import hashlib
+
+    lines = []
+    for path in deployment_inputs(root):
+        if not path.is_file() or path.is_symlink():
+            print(f"receipt: missing or unsafe deployment input {path}", file=sys.stderr)
+            return 1
+        relative = path.relative_to(root).as_posix()
+        if not re.fullmatch(r"[A-Za-z0-9_./-]+", relative):
+            print(f"receipt: unsupported file name {relative}", file=sys.stderr)
+            return 1
+        lines.append(f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {relative}\n")
+    receipt = root / RECEIPT
+    receipt.parent.mkdir(exist_ok=True)
+    receipt.write_text("".join(lines), encoding="ascii", newline="\n")
+    print(f"Validation receipt written: {RECEIPT} ({len(lines)} files)")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     arguments = list(sys.argv[1:] if argv is None else argv)
     try:
@@ -220,6 +274,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if not arguments:
             return check_all()
+        if arguments == ["receipt"]:
+            return write_receipt()
         if len(arguments) == 2 and arguments[0] == "preflight":
             return preflight(Path(arguments[1]).resolve())
     except (OSError, ValueError) as exc:

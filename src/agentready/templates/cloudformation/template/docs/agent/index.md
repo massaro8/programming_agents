@@ -39,6 +39,9 @@ Use the [context efficiency standard](standards/context-efficiency.md): follow i
 waterfall, search before opening files, and expand only when evidence requires it. Normative
 requirements live in project-owned `docs/work/`; never change them to fit an implementation.
 
+Operator and onboarding guides: [start here](../START_HERE.md), [AWS setup](../infrastructure/AWS_SETUP.md),
+[troubleshooting](../infrastructure/TROUBLESHOOTING.md).
+
 ## Work routing
 
 | Type or need | Skill when supported | Canonical fallback |

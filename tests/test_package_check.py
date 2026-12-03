@@ -11,6 +11,7 @@ import pytest
 from agentready.render.generator import generate_project
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("profile", ("minimal", "application", "service"))
 def test_package_check_uses_temporary_isolated_wheel(tmp_path: Path, profile: str) -> None:
     uv = shutil.which("uv")

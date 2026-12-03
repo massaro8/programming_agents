@@ -6,6 +6,8 @@ import pytest
 
 from agentready.environment_contracts import resolve_environment, validate_contracts
 
+pytestmark = pytest.mark.security
+
 
 @pytest.fixture
 def root(tmp_path: Path) -> Path:
